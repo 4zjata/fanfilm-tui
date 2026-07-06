@@ -45,7 +45,44 @@ class ScrapingScreen(Screen):
         try:
             from lib.ff.info import ffinfo
             from lib.ff.sources import sources
-            ffitem = ffinfo.get_item(self.item.ref)
+            
+            ffitem = self.item
+            if getattr(ffitem, 'is_anilist', False):
+                from lib.api.anilist import resolve_anilist_to_tmdb
+                if ffitem.ref.is_movie:
+                    from lib.api.anilist import _fetch_anizip_mappings
+                    anizip = _fetch_anizip_mappings(ffitem.anilist_id)
+                    tmdb_id = None
+                    if anizip:
+                        tmdb_id = (anizip.get('mappings') or {}).get('themoviedb_id')
+                    if not tmdb_id:
+                        from lib.api.anilist import get_reverse_fribb_index
+                        mapped = get_reverse_fribb_index().get(ffitem.anilist_id)
+                        if mapped:
+                            tmdb_id = mapped['tmdb_id']
+                            
+                    if tmdb_id:
+                        from lib.defs import MediaRef
+                        tmdb_ref = MediaRef('movie', int(tmdb_id))
+                        real_ffitem = ffinfo.get_item(tmdb_ref)
+                        if real_ffitem:
+                            ffitem = real_ffitem
+                            ffitem.keywords = ['210024']
+                else:
+                    resolved = resolve_anilist_to_tmdb(ffitem.anilist_id, ffitem.episode)
+                    if resolved:
+                        tmdb_id, tmdb_season, tmdb_episode, resolved_title = resolved
+                        from lib.defs import MediaRef
+                        tmdb_ref = MediaRef('show', tmdb_id, season=tmdb_season, episode=tmdb_episode)
+                        real_ffitem = ffinfo.get_item(tmdb_ref)
+                        if real_ffitem:
+                            ffitem = real_ffitem
+                            ffitem.keywords = ['210024']
+                            if ffitem.show_item:
+                                ffitem.show_item.keywords = ['210024']
+            else:
+                ffitem = ffinfo.get_item(self.item.ref)
+                
             if not ffitem:
                 ffitem = self.item
             vtag = ffitem.getVideoInfoTag()

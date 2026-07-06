@@ -1307,7 +1307,8 @@ def log(msg: str, level: int = LOGDEBUG) -> None:
             pass
     try:
         import time
-        with open('/home/voidy/rzeczy/repo/fanfilm/fanfilm_tui.log', 'a', encoding='utf-8') as f:
+        log_path = os.environ.get('FF_LOG_PATH', 'fanfilm_tui.log')
+        with open(log_path, 'a', encoding='utf-8') as f:
             f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}][KODI-LOG] {msg}\n")
     except Exception:
         pass

@@ -7,39 +7,20 @@ from tui.screens.home import HomeScreen
 
 class FanFilmCommands(Provider):
     async def discover(self):
-        commands = [
-            ("\uf015 Start\n", self.app.action_goto_trending),
-            ("\U000f0422 Popularne\n", self.app.action_goto_popular),
-            ("\uf005 Najlepsze\n", self.app.action_goto_top_rated),
-            ("\U000f040d Gatunki\n", self.app.action_goto_genres),
-            ("\uf252 W toku\n", self.app.action_goto_progress),
-            ("\uf002 Szukaj\n", self.app.action_goto_search),
-            ("\uf019 Pobierane\n", self.app.action_goto_downloads),
-            ("\uf013 Ustawienia\n", self.app.action_goto_settings),
-            ("\uf011 Wyjście\n", self.app.action_quit),
-        ]
-        for name, callback in commands:
-            yield DiscoveryHit(name, callback)
+        items = self.app.get_menu_items()
+        for item in items:
+            if item is not None:
+                yield DiscoveryHit(item["label"] + "\n", item["action"])
 
     async def search(self, query: str):
         matcher = self.matcher(query)
-        
-        commands = [
-            ("\uf015 Start\n", self.app.action_goto_trending),
-            ("\U000f0422 Popularne\n", self.app.action_goto_popular),
-            ("\uf005 Najlepsze\n", self.app.action_goto_top_rated),
-            ("\U000f040d Gatunki\n", self.app.action_goto_genres),
-            ("\uf252 W toku\n", self.app.action_goto_progress),
-            ("\uf002 Szukaj\n", self.app.action_goto_search),
-            ("\uf019 Pobierane\n", self.app.action_goto_downloads),
-            ("\uf013 Ustawienia\n", self.app.action_goto_settings),
-            ("\uf011 Wyjście\n", self.app.action_quit),
-        ]
-        
-        for name, callback in commands:
-            score = matcher.match(name)
-            if score > 0:
-                yield Hit(score, matcher.highlight(name), callback)
+        items = self.app.get_menu_items()
+        for item in items:
+            if item is not None:
+                name = item["label"] + "\n"
+                score = matcher.match(name)
+                if score > 0:
+                    yield Hit(score, matcher.highlight(name), item["action"])
 
 class FanFilmApp(App):
     CSS = """
@@ -148,6 +129,52 @@ class FanFilmApp(App):
         ("ctrl+p", "command_palette", "Menu"),
     ]
 
+    def get_menu_items(self):
+        is_anime = getattr(self, "anime_mode", False)
+        
+        items = [
+            {"id": "menu-trending", "label": "\uf015 Start", "action": self.action_goto_trending},
+            None,
+            {"id": "menu-popular", "label": "\U000f0422 Popularne", "action": self.action_goto_popular},
+            None,
+            {"id": "menu-top-rated", "label": "\uf005 Najlepsze", "action": self.action_goto_top_rated},
+            None,
+        ]
+        
+        if is_anime:
+            items.extend([
+                {"id": "menu-seasonal", "label": "\uf073 Sezonowe", "action": self.action_goto_seasonal},
+                None,
+            ])
+            
+        items.extend([
+            {"id": "menu-genres", "label": "\U000f040d Gatunki", "action": self.action_goto_genres},
+            None,
+            {"id": "menu-progress", "label": "\uf252 W toku", "action": self.action_goto_progress},
+            None,
+            {"id": "menu-search", "label": "\uf002 Szukaj", "action": self.action_goto_search},
+            None,
+        ])
+        
+        if is_anime:
+            items.extend([
+                {"id": "menu-toggle-mode", "label": "🎬 Tryb: Normalny", "action": self.action_toggle_anime_mode},
+                None,
+            ])
+        else:
+            items.extend([
+                {"id": "menu-toggle-mode", "label": "🌸 Tryb: Anime", "action": self.action_toggle_anime_mode},
+                None,
+            ])
+            
+        items.extend([
+            {"id": "menu-settings", "label": "\uf013 Ustawienia", "action": self.action_goto_settings},
+            None,
+            {"id": "menu-quit", "label": "\uf011 Wyjście", "action": self.action_quit},
+        ])
+        
+        return items
+
     def setup_settings(self):
         if not settings.getString("tui.theme"):
             settings.set("tui.theme", "textual-dark")
@@ -247,6 +274,7 @@ class FanFilmApp(App):
                 settings.set(f"provider.{p}", "true")
 
     def on_mount(self):
+        self.anime_mode = False
         from tui.server import CloudflareServer
         self.cf_server = CloudflareServer(self)
         self.cf_server.start()
@@ -284,6 +312,23 @@ class FanFilmApp(App):
         if isinstance(self.screen, HomeScreen):
             self.screen.select_menu_option("menu-trending")
         else:
+            self.switch_screen(HomeScreen(start_menu_id="menu-trending"))
+
+    def action_goto_seasonal(self):
+        while len(self.screen_stack) > 2:
+            self.pop_screen()
+        if isinstance(self.screen, HomeScreen):
+            self.screen.select_menu_option("menu-seasonal")
+        else:
+            self.switch_screen(HomeScreen(start_menu_id="menu-seasonal"))
+
+    def action_toggle_anime_mode(self):
+        while len(self.screen_stack) > 2:
+            self.pop_screen()
+        if isinstance(self.screen, HomeScreen):
+            self.screen.select_menu_option("menu-toggle-mode")
+        else:
+            self.anime_mode = not getattr(self, "anime_mode", False)
             self.switch_screen(HomeScreen(start_menu_id="menu-trending"))
 
     def action_goto_popular(self):

@@ -64,6 +64,13 @@ class SettingsScreen(Screen):
                     ]
                     yield Select(menu_type_options, id="menu-type-select", allow_blank=False)
 
+                    yield Label("Język tytułów Anime:")
+                    anime_title_options = [
+                        ("Japoński zromanizowany (Romaji)", "romaji"),
+                        ("Angielski (English)", "english")
+                    ]
+                    yield Select(anime_title_options, id="anime-title-select", allow_blank=False)
+
                 with Vertical(id="pane-discord"):
                     yield Label("Włącz Discord RPC (Status aktywności):")
                     rpc_options = [
@@ -181,6 +188,9 @@ class SettingsScreen(Screen):
         menu_type_val = settings.getString("tui.menu_type")
         if not menu_type_val: menu_type_val = "sidebar"
 
+        anime_title_lang = settings.getString("tui.anime_title_lang")
+        if not anime_title_lang: anime_title_lang = "romaji"
+
         discord_rpc_enabled = settings.getString("tui.discord_rpc_enabled")
         if not discord_rpc_enabled: discord_rpc_enabled = "true"
 
@@ -236,6 +246,7 @@ class SettingsScreen(Screen):
         self.query_one("#theme-select", Select).value = theme_val
         self.query_one("#advanced-select", Select).value = adv_val
         self.query_one("#menu-type-select", Select).value = menu_type_val
+        self.query_one("#anime-title-select", Select).value = anime_title_lang
         self.query_one("#rpc-select", Select).value = discord_rpc_enabled
         self.query_one("#rpc-client-id", Input).value = discord_client_id
         self.query_one("#rpc-menu-select", Select).value = rpc_menu
@@ -268,6 +279,7 @@ class SettingsScreen(Screen):
             theme_val = self.query_one("#theme-select", Select).value
             adv_val = self.query_one("#advanced-select", Select).value
             menu_type_val = self.query_one("#menu-type-select", Select).value
+            anime_title_lang = self.query_one("#anime-title-select", Select).value
             rpc_enabled = self.query_one("#rpc-select", Select).value
             rpc_client_id = self.query_one("#rpc-client-id", Input).value
             if not rpc_client_id or not rpc_client_id.strip():
@@ -315,6 +327,7 @@ class SettingsScreen(Screen):
             settings.set("tui.theme", theme_val)
             settings.set("tui.advanced_mode", adv_val)
             settings.set("tui.menu_type", menu_type_val)
+            settings.set("tui.anime_title_lang", anime_title_lang)
             settings.set("tui.discord_rpc_enabled", rpc_enabled)
             settings.set("tui.discord_client_id", rpc_client_id)
             settings.set("tui.discord_show_menu", rpc_menu)

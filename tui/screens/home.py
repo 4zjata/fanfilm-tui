@@ -147,6 +147,8 @@ class HomeScreen(BaseScreen):
             vtag = it.getVideoInfoTag()
             genre = vtag.getGenre()
             if genre and genre != "Nieznany":
+                if isinstance(genre, list):
+                    return ", ".join(genre[:2])
                 return genre
                 
             if hasattr(it, "source_data") and isinstance(it.source_data, dict):
@@ -291,32 +293,15 @@ class HomeScreen(BaseScreen):
     def compose_left(self) -> ComposeResult:
         with Horizontal():
             with Vertical(id="home-sidebar"):
-                yield OptionList(
-                    Option("\uf015 Start", id="menu-trending"),
-                    None,
-                    Option("\U000f0422 Popularne", id="menu-popular"),
-                    None,
-                    Option("\uf005 Najlepsze", id="menu-top-rated"),
-                    None,
-                    Option("\U000f040d Gatunki", id="menu-genres"),
-                    None,
-                    Option("\uf252 W toku", id="menu-progress"),
-                    None,
-                    Option("\uf002 Szukaj", id="menu-search"),
-                    None,
-                    Option("\uf019 Pobierane", id="menu-downloads"),
-                    None,
-                    Option("\uf013 Ustawienia", id="menu-settings"),
-                    None,
-                    Option("\uf011 Wyjście", id="menu-quit"),
-                    id="sidebar-list"
-                )
+                yield OptionList(id="sidebar-list")
             with Vertical(id="home-main"):
                 yield Input(placeholder="Wpisz szukaną frazę i naciśnij Enter...", id="search-input")
                 yield DataTable(id="results-table", cursor_type="row")
 
     def on_mount(self) -> None:
         super().on_mount()
+        
+        self.update_sidebar()
         
         # Restore menu sidebar width from settings
         menu_w = settings.getString("tui.menu_sidebar_width")
@@ -377,10 +362,31 @@ class HomeScreen(BaseScreen):
         except Exception:
             pass
 
+    def update_sidebar(self) -> None:
+        try:
+            option_list = self.query_one("#sidebar-list", OptionList)
+            option_list.clear_options()
+            items = self.app.get_menu_items()
+            options = []
+            for item in items:
+                if item is None:
+                    options.append(None)
+                else:
+                    options.append(Option(item["label"], id=item["id"]))
+            option_list.add_options(options)
+        except Exception as e:
+            self.app.log(f"update_sidebar error: {e}")
+
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         self.select_menu_option(event.option.id)
 
     def select_menu_option(self, opt_id: str) -> None:
+        if opt_id == "menu-toggle-mode":
+            self.app.anime_mode = not self.app.anime_mode
+            self.update_sidebar()
+            self.select_menu_option("menu-trending")
+            return
+            
         self.current_menu_id = opt_id
 
         # Update OptionList highlighted index to match, if possible, to keep state in sync
@@ -438,6 +444,10 @@ class HomeScreen(BaseScreen):
                 self.load_genres()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
                     self.app.discord_rpc.set_status("Przegląda menu", "Gatunki")
+            elif opt_id == "menu-seasonal":
+                self.load_seasonal()
+                if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
+                    self.app.discord_rpc.set_status("Przegląda menu", "Sezonowe")
             elif opt_id == "menu-progress":
                 self.load_progress()
                 if hasattr(self.app, "discord_rpc") and self.app.discord_rpc:
@@ -446,22 +456,27 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def load_trending(self):
         try:
-            from lib.ff.tmdb import tmdb
-            movies = []
-            shows = []
-            for p in (1, 2):
-                movies.extend(list(tmdb.trending('movie', 'week', page=p))[:15])
-                shows.extend(list(tmdb.trending('show', 'week', page=p))[:15])
-            results = []
-            for m, s in zip(movies, shows):
-                results.append(m)
-                results.append(s)
-            if len(movies) > len(shows):
-                results.extend(movies[len(shows):])
-            elif len(shows) > len(movies):
-                results.extend(shows[len(movies):])
-            
-            self.app.call_from_thread(self.show_results, results, "menu-trending", page=2)
+            if getattr(self.app, "anime_mode", False):
+                from lib.api.anilist import get_trending_anime
+                results = get_trending_anime(page=1)
+                self.app.call_from_thread(self.show_results, results, "menu-trending", page=1)
+            else:
+                from lib.ff.tmdb import tmdb
+                movies = []
+                shows = []
+                for p in (1, 2):
+                    movies.extend(list(tmdb.trending('movie', 'week', page=p))[:15])
+                    shows.extend(list(tmdb.trending('show', 'week', page=p))[:15])
+                results = []
+                for m, s in zip(movies, shows):
+                    results.append(m)
+                    results.append(s)
+                if len(movies) > len(shows):
+                    results.extend(movies[len(shows):])
+                elif len(shows) > len(movies):
+                    results.extend(shows[len(movies):])
+                
+                self.app.call_from_thread(self.show_results, results, "menu-trending", page=2)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -470,22 +485,27 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def load_popular(self):
         try:
-            from lib.ff.tmdb import tmdb
-            movies = []
-            shows = []
-            for p in (1, 2):
-                movies.extend(list(tmdb.discover_list('movie', 'popular', page=p))[:15])
-                shows.extend(list(tmdb.discover_list('show', 'popular', page=p))[:15])
-            results = []
-            for m, s in zip(movies, shows):
-                results.append(m)
-                results.append(s)
-            if len(movies) > len(shows):
-                results.extend(movies[len(shows):])
-            elif len(shows) > len(movies):
-                results.extend(shows[len(movies):])
-            
-            self.app.call_from_thread(self.show_results, results, "menu-popular", page=2)
+            if getattr(self.app, "anime_mode", False):
+                from lib.api.anilist import get_popular_anime
+                results = get_popular_anime(page=1)
+                self.app.call_from_thread(self.show_results, results, "menu-popular", page=1)
+            else:
+                from lib.ff.tmdb import tmdb
+                movies = []
+                shows = []
+                for p in (1, 2):
+                    movies.extend(list(tmdb.discover_list('movie', 'popular', page=p))[:15])
+                    shows.extend(list(tmdb.discover_list('show', 'popular', page=p))[:15])
+                results = []
+                for m, s in zip(movies, shows):
+                    results.append(m)
+                    results.append(s)
+                if len(movies) > len(shows):
+                    results.extend(movies[len(shows):])
+                elif len(shows) > len(movies):
+                    results.extend(shows[len(movies):])
+                
+                self.app.call_from_thread(self.show_results, results, "menu-popular", page=2)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -494,26 +514,104 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def load_top_rated(self):
         try:
-            from lib.ff.tmdb import tmdb
-            movies = []
-            shows = []
-            for p in (1, 2):
-                movies.extend(list(tmdb.discover_list('movie', 'top_rated', page=p))[:15])
-                shows.extend(list(tmdb.discover_list('show', 'top_rated', page=p))[:15])
-            results = []
-            for m, s in zip(movies, shows):
-                results.append(m)
-                results.append(s)
-            if len(movies) > len(shows):
-                results.extend(movies[len(shows):])
-            elif len(shows) > len(movies):
-                results.extend(shows[len(movies):])
-            
-            self.app.call_from_thread(self.show_results, results, "menu-top-rated", page=2)
+            if getattr(self.app, "anime_mode", False):
+                from lib.api.anilist import get_top_rated_anime
+                results = get_top_rated_anime(page=1)
+                self.app.call_from_thread(self.show_results, results, "menu-top-rated", page=1)
+            else:
+                from lib.ff.tmdb import tmdb
+                movies = []
+                shows = []
+                for p in (1, 2):
+                    movies.extend(list(tmdb.discover_list('movie', 'top_rated', page=p))[:15])
+                    shows.extend(list(tmdb.discover_list('show', 'top_rated', page=p))[:15])
+                results = []
+                for m, s in zip(movies, shows):
+                    results.append(m)
+                    results.append(s)
+                if len(movies) > len(shows):
+                    results.extend(movies[len(shows):])
+                elif len(shows) > len(movies):
+                    results.extend(shows[len(movies):])
+                
+                self.app.call_from_thread(self.show_results, results, "menu-top-rated", page=2)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
             self.app.call_from_thread(self.load_failed, str(e), "menu-top-rated")
+
+    def load_seasonal(self):
+        if not hasattr(self, 'seasonal_year'):
+            from datetime import datetime
+            self.seasonal_year = datetime.now().year
+            
+        table = self.query_one("#results-table", DataTable)
+        table.clear(columns=True)
+        table.add_column("Sezon", key="season")
+        table.add_column("Rok", key="year")
+        
+        seasons = [
+            ("❄️ Zima (Winter)", "winter"),
+            ("🌸 Wiosna (Spring)", "spring"),
+            ("☀️ Lato (Summer)", "summer"),
+            ("🍂 Jesień (Fall)", "fall")
+        ]
+        
+        self.results = []
+        for name, code in seasons:
+            self.results.append({
+                'type': 'seasonal_choice',
+                'name': name,
+                'code': code,
+                'year': self.seasonal_year
+            })
+            
+        self.results.append({
+            'type': 'seasonal_nav',
+            'name': f"⬅️ Zmień rok na: {self.seasonal_year - 1}",
+            'offset': -1
+        })
+        self.results.append({
+            'type': 'seasonal_nav',
+            'name': f"➡️ Zmień rok na: {self.seasonal_year + 1}",
+            'offset': 1
+        })
+        
+        for i, item in enumerate(self.results):
+            if item['type'] == 'seasonal_choice':
+                table.add_row(item['name'], str(item['year']), key=str(i))
+            else:
+                table.add_row(item['name'], "", key=str(i))
+                
+        table.focus()
+
+    @work(thread=True)
+    def load_seasonal_results(self, season_code, year, page=1):
+        try:
+            from lib.api.anilist import get_seasonal_anime
+            results = get_seasonal_anime(season_code, year, page=page)
+            if page == 1:
+                self.app.call_from_thread(self.show_genre_results, results, f"seasonal-results:{season_code}:{year}", f"Sezon {season_code.capitalize()} {year}")
+            else:
+                self.app.call_from_thread(self.append_results, results, f"seasonal-results:{season_code}:{year}", page)
+        except Exception as e:
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            self.app.call_from_thread(self.load_failed, str(e), f"seasonal-results:{season_code}:{year}")
+
+    @work(thread=True)
+    def load_anime_genre_results(self, genre_code, genre_name, page=1):
+        try:
+            from lib.api.anilist import get_anime_by_genre
+            results = get_anime_by_genre(genre_code, page=page)
+            if page == 1:
+                self.app.call_from_thread(self.show_genre_results, results, f"genre-anime:{genre_code}", genre_name)
+            else:
+                self.app.call_from_thread(self.append_results, results, f"genre-anime:{genre_code}", page)
+        except Exception as e:
+            import traceback
+            traceback.print_exc(file=sys.stderr)
+            self.app.call_from_thread(self.load_failed, str(e), f"genre-anime:{genre_code}")
 
     def get_equivalent_genre_id(self, gid, source_type):
         mapping = {
@@ -527,6 +625,27 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def load_genres(self):
         try:
+            if getattr(self.app, "anime_mode", False):
+                anime_genres = [
+                    {"name": "Akcja (Action)", "code": "Action"},
+                    {"name": "Przygoda (Adventure)", "code": "Adventure"},
+                    {"name": "Komedia (Comedy)", "code": "Comedy"},
+                    {"name": "Dramat (Drama)", "code": "Drama"},
+                    {"name": "Fantasy", "code": "Fantasy"},
+                    {"name": "Horror", "code": "Horror"},
+                    {"name": "Mecha", "code": "Mecha"},
+                    {"name": "Muzyczny (Music)", "code": "Music"},
+                    {"name": "Tajemnica (Mystery)", "code": "Mystery"},
+                    {"name": "Psychologiczny (Psychological)", "code": "Psychological"},
+                    {"name": "Romantyczny (Romance)", "code": "Romance"},
+                    {"name": "Sci-Fi", "code": "Sci-Fi"},
+                    {"name": "Okruchy życia (Slice of Life)", "code": "Slice of Life"},
+                    {"name": "Sportowy (Sports)", "code": "Sports"},
+                    {"name": "Nadzwyczajny (Supernatural)", "code": "Supernatural"},
+                    {"name": "Thriller", "code": "Thriller"}
+                ]
+                self.app.call_from_thread(self.show_genres, anime_genres, "menu-genres")
+                return
             from lib.ff.tmdb import tmdb
             movie_genres = list(tmdb.genres('movie'))
             show_genres = list(tmdb.genres('show'))
@@ -723,11 +842,16 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def run_search(self, query):
         try:
-            from lib.ff.tmdb import tmdb
-            results = []
-            for p in (1, 2):
-                results.extend(list(tmdb.search('multi', query, page=p)))
-            self.app.call_from_thread(self.show_results, results, "menu-search", page=2)
+            if getattr(self.app, "anime_mode", False):
+                from lib.api.anilist import search_anime
+                results = search_anime(query, page=1)
+                self.app.call_from_thread(self.show_results, results, "menu-search", page=1)
+            else:
+                from lib.ff.tmdb import tmdb
+                results = []
+                for p in (1, 2):
+                    results.extend(list(tmdb.search('multi', query, page=p)))
+                self.app.call_from_thread(self.show_results, results, "menu-search", page=2)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -755,10 +879,11 @@ class HomeScreen(BaseScreen):
         table = self.query_one("#results-table", DataTable)
         table.clear()
         
-        # Row 0 is the back option in genre results mode
-        if self.current_menu_id.startswith("genre-"):
+        # Row 0 is the back option in genre results / seasonal results mode
+        if self.current_menu_id.startswith("genre-") or self.current_menu_id.startswith("seasonal-results:"):
+            back_text = "⬅️ Powrót do listy gatunków" if self.current_menu_id.startswith("genre-") else "⬅️ Powrót do menu sezonów"
             table.add_row(
-                "⬅️ Powrót do listy gatunków",
+                back_text,
                 "—",
                 "—",
                 "—",
@@ -915,71 +1040,88 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def load_next_page(self, menu_id, page):
         try:
-            from lib.ff.tmdb import tmdb
             results = []
             
-            if menu_id == "menu-trending":
-                movies = list(tmdb.trending('movie', 'week', page=page))[:15]
-                shows = list(tmdb.trending('show', 'week', page=page))[:15]
-                for m, s in zip(movies, shows):
-                    results.append(m)
-                    results.append(s)
-                if len(movies) > len(shows):
-                    results.extend(movies[len(shows):])
-                elif len(shows) > len(movies):
-                    results.extend(shows[len(movies):])
-            elif menu_id == "menu-popular":
-                movies = list(tmdb.discover_list('movie', 'popular', page=page))[:15]
-                shows = list(tmdb.discover_list('show', 'popular', page=page))[:15]
-                for m, s in zip(movies, shows):
-                    results.append(m)
-                    results.append(s)
-                if len(movies) > len(shows):
-                    results.extend(movies[len(shows):])
-                elif len(shows) > len(movies):
-                    results.extend(shows[len(movies):])
-            elif menu_id == "menu-top-rated":
-                movies = list(tmdb.discover_list('movie', 'top_rated', page=page))[:15]
-                shows = list(tmdb.discover_list('show', 'top_rated', page=page))[:15]
-                for m, s in zip(movies, shows):
-                    results.append(m)
-                    results.append(s)
-                if len(movies) > len(shows):
-                    results.extend(movies[len(shows):])
-                elif len(shows) > len(movies):
-                    results.extend(shows[len(movies):])
-            elif menu_id.startswith("genre-combined:"):
-                parts = menu_id.split(":")
-                movie_ids_str = parts[1]
-                show_ids_str = parts[2]
-                
-                movies = []
-                shows = []
-                
-                if movie_ids_str and movie_ids_str != "None":
-                    genre_query = movie_ids_str.replace(",", "|")
-                    movies.extend(list(tmdb.discover('movie', with_genres=genre_query, page=page))[:30])
-                        
-                if show_ids_str and show_ids_str != "None":
-                    genre_query = show_ids_str.replace(",", "|")
-                    shows.extend(list(tmdb.discover('show', with_genres=genre_query, page=page))[:30])
-                
-                results = []
-                for m, s in zip(movies, shows):
-                    results.append(m)
-                    results.append(s)
-                if len(movies) > len(shows):
-                    results.extend(movies[len(shows):])
-                elif len(shows) > len(movies):
-                    results.extend(shows[len(movies):])
-            elif menu_id.startswith("genre-"):
-                parts = menu_id.split("-")[1].split(":")
-                media_type = parts[0]
-                genre_id = int(parts[1])
-                results = list(tmdb.discover(media_type, with_genres=str(genre_id), page=page))[:30]
-            elif menu_id == "menu-search":
-                if self.current_search_query:
-                    results = list(tmdb.search('multi', self.current_search_query, page=page))
+            if getattr(self.app, "anime_mode", False):
+                from lib.api.anilist import get_trending_anime, get_popular_anime, get_top_rated_anime, search_anime, get_anime_by_genre, get_seasonal_anime
+                if menu_id == "menu-trending":
+                    results = get_trending_anime(page=page)
+                elif menu_id == "menu-popular":
+                    results = get_popular_anime(page=page)
+                elif menu_id == "menu-top-rated":
+                    results = get_top_rated_anime(page=page)
+                elif menu_id == "menu-search":
+                    if self.current_search_query:
+                        results = search_anime(self.current_search_query, page=page)
+                elif menu_id.startswith("genre-anime:"):
+                    genre_code = menu_id.split(":")[1]
+                    results = get_anime_by_genre(genre_code, page=page)
+                elif menu_id.startswith("seasonal-results:"):
+                    parts = menu_id.split(":")
+                    results = get_seasonal_anime(parts[1], int(parts[2]), page=page)
+            else:
+                from lib.ff.tmdb import tmdb
+                if menu_id == "menu-trending":
+                    movies = list(tmdb.trending('movie', 'week', page=page))[:15]
+                    shows = list(tmdb.trending('show', 'week', page=page))[:15]
+                    for m, s in zip(movies, shows):
+                        results.append(m)
+                        results.append(s)
+                    if len(movies) > len(shows):
+                        results.extend(movies[len(shows):])
+                    elif len(shows) > len(movies):
+                        results.extend(shows[len(movies):])
+                elif menu_id == "menu-popular":
+                    movies = list(tmdb.discover_list('movie', 'popular', page=page))[:15]
+                    shows = list(tmdb.discover_list('show', 'popular', page=page))[:15]
+                    for m, s in zip(movies, shows):
+                        results.append(m)
+                        results.append(s)
+                    if len(movies) > len(shows):
+                        results.extend(movies[len(shows):])
+                    elif len(shows) > len(movies):
+                        results.extend(shows[len(movies):])
+                elif menu_id == "menu-top-rated":
+                    movies = list(tmdb.discover_list('movie', 'top_rated', page=page))[:15]
+                    shows = list(tmdb.discover_list('show', 'top_rated', page=page))[:15]
+                    for m, s in zip(movies, shows):
+                        results.append(m)
+                        results.append(s)
+                    if len(movies) > len(shows):
+                        results.extend(movies[len(shows):])
+                    elif len(shows) > len(movies):
+                        results.extend(shows[len(movies):])
+                elif menu_id.startswith("genre-combined:"):
+                    parts = menu_id.split(":")
+                    movie_ids_str = parts[1]
+                    show_ids_str = parts[2]
+                    
+                    movies = []
+                    shows = []
+                    
+                    if movie_ids_str and movie_ids_str != "None":
+                        genre_query = movie_ids_str.replace(",", "|")
+                        movies.extend(list(tmdb.discover('movie', with_genres=genre_query, page=page))[:30])
+                            
+                    if show_ids_str and show_ids_str != "None":
+                        genre_query = show_ids_str.replace(",", "|")
+                        shows.extend(list(tmdb.discover('show', with_genres=genre_query, page=page))[:30])
+                    
+                    for m, s in zip(movies, shows):
+                        results.append(m)
+                        results.append(s)
+                    if len(movies) > len(shows):
+                        results.extend(movies[len(shows):])
+                    elif len(shows) > len(movies):
+                        results.extend(shows[len(movies):])
+                elif menu_id.startswith("genre-"):
+                    parts = menu_id.split("-")[1].split(":")
+                    media_type = parts[0]
+                    genre_id = int(parts[1])
+                    results = list(tmdb.discover(media_type, with_genres=str(genre_id), page=page))[:30]
+                elif menu_id == "menu-search":
+                    if self.current_search_query:
+                        results = list(tmdb.search('multi', self.current_search_query, page=page))
             
             if not results:
                 self.has_more = False
@@ -1033,9 +1175,44 @@ class HomeScreen(BaseScreen):
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         idx = int(event.row_key.value)
         
+        # 0. If in seasonal choice mode
+        if self.current_menu_id == "menu-seasonal":
+            choice = self.results[idx]
+            if choice['type'] == 'seasonal_choice':
+                self.current_menu_id = f"seasonal-results:{choice['code']}:{choice['year']}"
+                self.current_page = 1
+                self.is_loading_more = False
+                self.has_more = True
+                
+                table = self.query_one("#results-table", DataTable)
+                table.clear()
+                self.prepare_media_table()
+                
+                self.load_seasonal_results(choice['code'], choice['year'])
+            elif choice['type'] == 'seasonal_nav':
+                self.seasonal_year += choice['offset']
+                self.load_seasonal()
+            return
+            
         # 1. If in genre list mode
         if self.current_menu_id == "menu-genres":
             genre = self.results[idx]
+            
+            if getattr(self.app, "anime_mode", False):
+                genre_code = genre['code']
+                genre_name = genre['name']
+                self.current_menu_id = f"genre-anime:{genre_code}"
+                self.current_page = 1
+                self.is_loading_more = False
+                self.has_more = True
+                
+                table = self.query_one("#results-table", DataTable)
+                table.clear()
+                self.prepare_media_table()
+                
+                self.load_anime_genre_results(genre_code, genre_name)
+                return
+                
             genre_name = genre['name']
             movie_id = genre.get('movie_id')
             show_id = genre.get('show_id')
@@ -1062,8 +1239,18 @@ class HomeScreen(BaseScreen):
                 self.app.discord_rpc.set_status("Przegląda menu", f"Gatunek: {genre_name}")
             return
             
-        # 2. If in genre results mode and index is 0 (back option)
-        if self.current_menu_id.startswith("genre-") and idx == 0:
+        # 2. If in genre results / seasonal results mode and index is 0 (back option)
+        if (self.current_menu_id.startswith("genre-") or self.current_menu_id.startswith("seasonal-results:")) and idx == 0:
+            if self.current_menu_id.startswith("seasonal-results:"):
+                self.current_menu_id = "menu-seasonal"
+                self.current_page = 1
+                self.is_loading_more = False
+                self.has_more = True
+                table = self.query_one("#results-table", DataTable)
+                table.clear()
+                self.load_seasonal()
+                return
+                
             self.current_menu_id = "menu-genres"
             
             # Reset page states for genre list
@@ -1081,12 +1268,22 @@ class HomeScreen(BaseScreen):
             
         # 3. Normal item selection
         item = self.results[idx]
-        if item.ref.is_movie or item.ref.is_episode:
-            from tui.screens.scraping import ScrapingScreen
-            self.app.push_screen(ScrapingScreen(item))
+        if getattr(item, 'is_anilist', False):
+            if item.ref.is_movie:
+                from tui.screens.scraping import ScrapingScreen
+                self.app.push_screen(ScrapingScreen(item))
+            else:
+                from tui.screens.episode import EpisodeScreen
+                class DummySeason:
+                    season = 1
+                self.app.push_screen(EpisodeScreen(item, DummySeason()))
         else:
-            from tui.screens.season import SeasonScreen
-            self.app.push_screen(SeasonScreen(item))
+            if item.ref.is_movie or item.ref.is_episode:
+                from tui.screens.scraping import ScrapingScreen
+                self.app.push_screen(ScrapingScreen(item))
+            else:
+                from tui.screens.season import SeasonScreen
+                self.app.push_screen(SeasonScreen(item))
 
     def action_delete_progress(self) -> None:
         if self.current_menu_id != "menu-progress":
@@ -1132,6 +1329,8 @@ class HomeScreen(BaseScreen):
         indices_to_fetch = []
         for i, item in enumerate(local_results):
             if item is None or isinstance(item, dict):
+                continue
+            if getattr(item, 'is_anilist', False):
                 continue
             if item.ref in self.romanized_refs:
                 continue

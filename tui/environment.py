@@ -19,6 +19,7 @@ real_stderr = sys.__stderr__
 
 # Redirect standard output and error to log file
 log_path = REPO_ROOT / 'fanfilm_tui.log'
+os.environ['FF_LOG_PATH'] = str(log_path)
 try:
     log_file = open(log_path, 'a', encoding='utf-8', buffering=1)
     sys.stdout = log_file

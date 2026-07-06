@@ -10,3 +10,6 @@ downloads_test/
 *.svg
 *.png
 scratch/
+downloads/
+*.mp4
+*.m3u

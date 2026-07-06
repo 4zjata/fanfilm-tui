@@ -14,7 +14,10 @@ class EpisodeScreen(BaseScreen):
         self.season = season
 
     def compose_left(self) -> ComposeResult:
-        yield Label(f"Odcinki - Sezon {self.season.season}", classes="title-label")
+        title_label = f"Odcinki - Sezon {self.season.season}"
+        if getattr(self.tvshow, 'is_anilist', False):
+            title_label = "Lista odcinków Anime"
+        yield Label(title_label, classes="title-label")
         yield DataTable(id="episode-table", cursor_type="row")
 
     def on_mount(self) -> None:
@@ -25,6 +28,12 @@ class EpisodeScreen(BaseScreen):
     @work(thread=True)
     def load_episodes(self):
         try:
+            if getattr(self.tvshow, 'is_anilist', False):
+                from lib.api.anilist import get_anilist_episodes
+                episodes = get_anilist_episodes(self.tvshow.anilist_id)
+                self.app.call_from_thread(self.show_episodes, episodes)
+                return
+                
             from lib.ff.info import ffinfo
             from lib.defs import MediaRef
             season_ref = MediaRef.tvshow(self.tvshow.ffid, self.season.season)
@@ -43,9 +52,11 @@ class EpisodeScreen(BaseScreen):
         self.episodes = episodes
         table = self.query_one(DataTable)
         table.add_column("Odcinek")
-        table.add_row("[ POBIERZ CAŁY SEZON ]", key="ALL")
+        all_text = "[ POBIERZ CAŁĄ SERIĘ ]" if getattr(self.tvshow, 'is_anilist', False) else "[ POBIERZ CAŁY SEZON ]"
+        table.add_row(all_text, key="ALL")
         for i, e in enumerate(episodes):
-            table.add_row(f"Odcinek {e.episode}: {e.title}", key=str(i))
+            display_text = e.label if getattr(self.tvshow, 'is_anilist', False) else f"Odcinek {e.episode}: {e.title}"
+            table.add_row(display_text, key=str(i))
         table.focus()
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
