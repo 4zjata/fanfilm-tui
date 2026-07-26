@@ -437,7 +437,11 @@ service_client = ServiceClient()
 if _FAKE:
     import sys as _sys
     _fc = _sys.modules.get('lib.service.fake_client')
-    if _fc is not None and hasattr(_fc, 'FakeServiceClient'):
+    if _fc is None:
+        # Bezpieczne: ServiceClient jest już zdefiniowany, więc fake_client
+        # może nas importować w trakcie własnego importu.
+        from . import fake_client as _fc
+    if hasattr(_fc, 'FakeServiceClient'):
         service_client = _fc.FakeServiceClient()
-    # W przeciwnym razie fake_client (który importuje ten moduł) podmieni
+    # Jeśli fake_client jest w połowie importu (brak klasy), to on podmieni
     # service_client na końcu własnego importu — patrz fake_client.py.

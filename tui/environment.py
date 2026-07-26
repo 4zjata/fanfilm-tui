@@ -1,28 +1,20 @@
-import sys
+"""Bootstrap środowiska FanFilm TUI.
+
+MUSI być zaimportowany przed czymkolwiek z `lib.*`:
+1. ustawia zmienne środowiskowe trybu natywnego,
+2. przekierowuje stdout/stderr do pliku logu (terminal należy do Textual),
+3. dodaje katalog addonu do sys.path (`lib/__init__.py` sam dokłada
+   `lib/3rd` i `lib/native/kodi_shim`),
+4. aplikuje łatki zgodności (SSL, requests pod Py3.13).
+
+Dialogi: lib.native.dialogs domyślnie auto-potwierdza; TUI może
+zarejestrować prawdziwe modale przez register_dialog_handler().
+Klient usługi: poza Kodi domyślny jest in-process FakeServiceClient
+(lib/service/client.py + fake_client.py).
+"""
 import os
-import ssl
+import sys
 from pathlib import Path
-
-# Disable SSL verification globally to avoid certificate errors on macOS/local environments
-try:
-    ssl._create_default_https_context = ssl._create_unverified_context
-except AttributeError:
-    pass
-
-# Patch requests.models annotations for compatibility with Python 3.13 get_type_hints
-try:
-    import requests.models
-    import requests.cookies
-    import requests.adapters
-    import typing
-    import datetime
-    requests.models.RequestsCookieJar = requests.cookies.RequestsCookieJar
-    requests.models.HTTPAdapter = requests.adapters.HTTPAdapter
-    requests.models.Any = typing.Any
-    requests.models.Literal = typing.Literal
-    requests.models.datetime = datetime
-except Exception:
-    pass
 
 # --- Environment Setup ---
 os.environ['FF_FAKE'] = '1'
@@ -49,18 +41,9 @@ except Exception:
 
 ADDON_DIR = REPO_ROOT / 'plugin.video' / 'plugin.video.fanfilm'
 sys.path.insert(0, str(ADDON_DIR))
-sys.path.insert(0, str(ADDON_DIR / 'lib'))
-sys.path.insert(0, str(ADDON_DIR / 'lib' / '3rd'))
-# Warstwa natywna: moduły o nazwach API Kodi (xbmc, xbmcgui, pyxbmct, ...)
-# delegujące do lib.native — dla scraperów/resolveurl/legacy lib.
-sys.path.insert(0, str(ADDON_DIR / 'lib' / 'native' / 'kodi_shim'))
 
-import lib
+import lib  # noqa: E402  (dokłada lib/3rd i lib/native/kodi_shim do sys.path)
 lib.FAKE = True
 
-from lib.service.fake_client import FakeServiceClient
-import lib.service.client as service_client_mod
-service_client_mod.service_client = FakeServiceClient()
-
-# Dialogi: lib.native.dialogs domyślnie auto-potwierdza (dawny TUIDialogMock);
-# TUI może zarejestrować prawdziwe modale przez register_dialog_handler().
+from lib.native import compat  # noqa: E402
+compat.apply()
