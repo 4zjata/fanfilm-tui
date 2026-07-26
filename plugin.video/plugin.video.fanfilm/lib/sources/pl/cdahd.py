@@ -12,7 +12,7 @@ import re
 from html import unescape
 
 from lib.ff import requests
-from lib.ff import source_utils, control, cache, client, cleantitle
+from lib.ff import source_utils, client, cleantitle
 from lib.ff.item import FFItem
 from lib.ff.source_utils import setting_cookie, DEFAULT_UA
 from lib.ff.settings import settings
@@ -60,15 +60,11 @@ class source:
         sources = []
         url0 = url
         try:
-            cookies = self._get_cookies()
+            cookies_dict = self._get_cookies()
             headers = self.headers.copy()
-            headers.update({'Referer': self.base_link}) # Fallback referer
+            headers.update({'Referer': self.base_link})
 
-            cookiesD = {}
-            if cookies:
-                cookiesD = {x[0].strip(): x[1].strip() for x in [c.split('=') for c in cookies.strip('; ').split(';')]}
-
-            result = requests.get(url, cookies=cookiesD, headers=headers)
+            result = requests.get(url, cookies=cookies_dict, headers=headers)
             if not result:
                 fflog(f'request failed: {result=}')
                 return
@@ -207,12 +203,8 @@ class source:
             # Use cleantitle.get_simple for comparisons
             titles_for_compare = [cleantitle.get_simple(t) for t in titles]
 
-            cookies = setting_cookie(setting_name='cdahd.cookies_cf', cookie_name='cf_clearance')
-
-            if cookies:
-                cookies = f'cf_clearance={cookies}'
-                cache.cache_insert('cdahd_cookies', cookies, control.providercacheFile)
-                self.headers.update({'Cookie': cookies})
+            cf_cookie = setting_cookie(setting_name='cdahd.cookies_cf', cookie_name='cf_clearance')
+            cookies_dict = {'cf_clearance': cf_cookie} if cf_cookie else {}
 
             # Numbered log entries to track search order
             for idx, title in enumerate(titles):
@@ -225,7 +217,7 @@ class source:
                     url = self.base_link
                     headers = self.headers.copy()
                     headers.update({'Referer': self.base_link})
-                    result = requests.get(url, headers=headers, params=params).text
+                    result = requests.get(url, cookies=cookies_dict, headers=headers, params=params).text
                     if 'rak wynik' in result:
                         fflog(f"[{idx+1}/{len(titles)}] no results for title='{title}' (params={params})")
                         continue
@@ -259,8 +251,8 @@ class source:
                             fflog(f"[{idx+1}/{len(titles)}][{row_idx+1}] checking: '{tytul}' (year: {rok})")
                             fflog(f"[{idx+1}/{len(titles)}][{row_idx+1}] comparing: '{title1_clean}' vs {titles_for_compare}")
 
-                            # match: year + any title variant after normalisation
-                            if str(year) in str(rok) and any(
+                            # match: year (±1 tolerance) + any title variant after normalisation
+                            if source_utils.year_matches(str(rok), int(year)) and any(
                                 t == title1_clean or t == title2_clean
                                 for t in titles_for_compare
                             ):
@@ -286,15 +278,11 @@ class source:
         if not url:
             return None
 
-        cookies = cache.cache_get('cdahd_cookies', control.providercacheFile)
-        cookies = cookies.get('value') if cookies else ''
+        cookies_dict = self._get_cookies()
         headers = self.headers.copy()
-        headers.update({'Referer': self.base_link}) # Fallback referer
-        cookiesD = {}
-        if cookies:
-             cookiesD = {x[0].strip(): x[1].strip() for x in [c.split('=') for c in cookies.strip('; ').split(';')]}
+        headers.update({'Referer': self.base_link})
 
-        result = requests.get(url, cookies=cookiesD, headers=headers)
+        result = requests.get(url, cookies=cookies_dict, headers=headers)
         if not result:
             fflog(f'{result=}')
             return None
@@ -311,8 +299,8 @@ class source:
         return None
 
     def _get_cookies(self):
-        cookies = cache.cache_get('cdahd_cookies', control.providercacheFile)
-        return cookies.get('value') if cookies else ''
+        cf_cookie = setting_cookie(setting_name='cdahd.cookies_cf', cookie_name='cf_clearance')
+        return {'cf_clearance': cf_cookie} if cf_cookie else {}
 
     def _decode_id(self, id_hex: str) -> str:
         s1 = ''.join(chr(int(id_hex[i:i+2], 16) ^ 0x02) for i in range(0, len(id_hex), 2))

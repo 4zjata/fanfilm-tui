@@ -56,17 +56,11 @@ class source:
     def movie(self, imdb: str, title: str, localtitle: str, aliases: list[SourceTitleAlias], year: str) -> Optional[str]:
         if not source_utils.is_anime(self.ffitem):
             return
-        
-        mal_id = getattr(self.ffitem, 'mal_id', None)
-        
-        if not mal_id:
-            tmdb = self.ffitem.tmdb_id
-            movie_info = kitsu_api.get_movie_info(tmdb) if tmdb else None
-            if movie_info and movie_info.get('mal_id'):
-                mal_id = movie_info['mal_id']
-
-        if mal_id:
-            fflog(f'docchi/movie: mal_id={mal_id}')
+        tmdb = self.ffitem.tmdb_id
+        movie_info = kitsu_api.get_movie_info(tmdb) if tmdb else None
+        if movie_info and movie_info.get('mal_id'):
+            mal_id = movie_info['mal_id']
+            fflog(f'docchi/movie: kitsu="{movie_info["title"]}" mal_id={mal_id}')
             api_headers = self.headers.copy()
             api_headers['Host'] = 'api.docchi.pl'
             api_headers['Accept'] = 'application/json'
@@ -103,29 +97,7 @@ class source:
         if self.ffitem.show_item is None:
             return None
         if source_utils.is_anime(self.ffitem):
-            mal_id = getattr(self.ffitem.show_item, 'mal_id', None) or getattr(self.ffitem, 'mal_id', None)
-            is_anilist = getattr(self.ffitem, 'is_anilist', False) or getattr(self.ffitem.show_item, 'is_anilist', False)
-            
-            if mal_id and is_anilist:
-                local_ep = getattr(self.ffitem, 'episode', 1)
-                fflog(f'docchi/episode: native mal_id={mal_id} local_ep={local_ep}')
-                api_headers = self.headers.copy()
-                api_headers['Host'] = 'api.docchi.pl'
-                api_headers['Accept'] = 'application/json'
-                
-                resp = self.session.get(f'{self.api_base}/series/related/{mal_id}', headers=api_headers)
-                if resp and resp.status_code == 200:
-                    try:
-                        data = resp.json()
-                        if isinstance(data, list) and data:
-                            series_slug = data[0].get('slug', '')
-                            if series_slug:
-                                self._current_episode = local_ep
-                                return series_slug
-                    except Exception:
-                        fflog_exc()
-                        
-            tmdb = getattr(self.ffitem.show_item, 'tmdb_id', None) or getattr(self.ffitem, 'tmdb_id', None)
+            tmdb = self.ffitem.show_item.tmdb_id
             aliases = url[2] if len(url) > 2 else []
             return self._search_with_kitsu(url[0], season, episode, str(tmdb) if tmdb else None, aliases)
         return None

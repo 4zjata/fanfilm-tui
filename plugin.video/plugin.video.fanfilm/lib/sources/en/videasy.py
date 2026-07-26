@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """
-FanFilm - źródło: Videasy (10 backendowych serwerów przez player.videasy.net)
+FanFilm - źródło: Videasy (10 backendowych serwerów przez player.videasy.to)
 Copyright (C) 2026 :)
 
 Dystrybuowane na licencji MIT <https://mit-license.org>
@@ -27,28 +27,32 @@ if TYPE_CHECKING:
 _DECRYPT_API = 'https://enc-dec.app/api/dec-videasy'
 _UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
        '(KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36')
+# Videasy has rotated its domain before (videasy.net -> videasy.to); change
+# it here only if it happens again.
+_PLAYER_BASE = 'https://player.videasy.to'
+_API_BASE = 'https://api.videasy.to'
 _HEADERS: Dict[str, str] = {
     'User-Agent': _UA,
     'Accept': 'application/json, text/plain, */*',
-    'Origin': 'https://player.videasy.net',
-    'Referer': 'https://player.videasy.net/',
+    'Origin': _PLAYER_BASE,
+    'Referer': f'{_PLAYER_BASE}/',
 }
 _STREAM_HEADERS: Dict[str, str] = {
-    'Referer': 'https://player.videasy.net/',
-    'Origin': 'https://player.videasy.net',
+    'Referer': f'{_PLAYER_BASE}/',
+    'Origin': _PLAYER_BASE,
     'User-Agent': _UA,
 }
 _SERVERS: Dict[str, str] = {
-    'Neon':   'https://api.videasy.net/myflixerzupcloud/sources-with-title',
-    'Yoru':   'https://api.videasy.net/cdn/sources-with-title',
-    'Cypher': 'https://api.videasy.net/moviebox/sources-with-title',
-    'Reyna':  'https://api.videasy.net/primewire/sources-with-title',
-    'Omen':   'https://api.videasy.net/onionplay/sources-with-title',
-    'Breach': 'https://api.videasy.net/m4uhd/sources-with-title',
-    'Ghost':  'https://api.videasy.net/primesrcme/sources-with-title',
-    'Sage':   'https://api.videasy.net/1movies/sources-with-title',
-    'Vyse':   'https://api.videasy.net/hdmovie/sources-with-title',
-    'Raze':   'https://api.videasy.net/superflix/sources-with-title',
+    'Neon':   f'{_API_BASE}/myflixerzupcloud/sources-with-title',
+    'Yoru':   f'{_API_BASE}/cdn/sources-with-title',
+    'Cypher': f'{_API_BASE}/moviebox/sources-with-title',
+    'Reyna':  f'{_API_BASE}/primewire/sources-with-title',
+    'Omen':   f'{_API_BASE}/onionplay/sources-with-title',
+    'Breach': f'{_API_BASE}/m4uhd/sources-with-title',
+    'Ghost':  f'{_API_BASE}/primesrcme/sources-with-title',
+    'Sage':   f'{_API_BASE}/1movies/sources-with-title',
+    'Vyse':   f'{_API_BASE}/hdmovie/sources-with-title',
+    'Raze':   f'{_API_BASE}/superflix/sources-with-title',
 }
 _MOVIES_ONLY = {'Yoru'}
 _SCHEME = 'videasy://'

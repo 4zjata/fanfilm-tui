@@ -7,7 +7,6 @@ Dystrybuowane na licencji MIT <https://mit-license.org>
 
 Port z JS All-in-One-Nuvio (multivid.js). Pominięte:
   - VidEasy   → już mamy w xx/videasy.py
-  - VidSrc    → już mamy w en/playimdb.py i en/vsembed_vidsrc.py
   - Vidmody   → fałszywy source: master playlist zawsze prowadzi do
                 segmentów typu thumbnail-N.jpg (statyczne miniatury, nie wideo).
                 Sprawdzone na wielu tytułach z różnymi UA — zawsze fake content.
@@ -126,10 +125,8 @@ class source:
             else:
                 api_url = f'{_VIDLINK_API}/movie/{encoded}?multiLang=0'
 
-            r = self.session.get(api_url, headers=_VIDLINK_HEADERS, timeout=10)
+            r = self.session.get(api_url, timeout=10)
             if not r.ok:
-                return
-            if not r.text.strip():
                 return
             payload = r.json() or {}
             playlist = ((payload.get('stream') or {}).get('playlist') or '').strip()
@@ -137,14 +134,7 @@ class source:
                 return
 
             quality = probe_m3u8_quality(playlist, _VIDLINK_HEADERS) or 'SD'
-            
-            headers = dict(_VIDLINK_HEADERS)
-            captions = (payload.get('stream') or {}).get('captions') or []
-            if captions:
-                import json
-                headers['subtitles'] = json.dumps(captions)
-
-            final = f'{playlist}{append_headers(headers)}'
+            final = f'{playlist}{append_headers(_VIDLINK_HEADERS)}'
             if '.m3u8' in playlist or '.mpd' in playlist:
                 final = f'isa+{final}'
 

@@ -1,221 +1,198 @@
 # -*- coding: utf-8 -*-
 """
-FanFilm - źródło: vixsrc.to
+FanFilm - źródło: VixSrc (vixsrc.to)
 Copyright (C) 2026 :)
 
 Dystrybuowane na licencji MIT <https://mit-license.org>
+
+Własny CDN z HLS 1080p. Flow:
+  GET /api/movie/{tmdb} lub /api/tv/{tmdb}/{s}/{e}
+  → embed HTML → window.masterPlaylist.params{token,expires}
+  → GET /playlist/{id}?ub=1&token=...&expires=...&h=1  (master m3u8)
+  → jeśli multi-audio: ISA config z media_audio_langcode_default=en
 """
 
 from __future__ import annotations
 
+import json
 import re
+from typing import ClassVar, Dict, List, Optional, TYPE_CHECKING
 from urllib.parse import urlencode, parse_qs
-from typing import TYPE_CHECKING, ClassVar, List, Optional
-
-if TYPE_CHECKING:
-    from lib.sources import SourceItem, SourceTitleAlias
-    from lib.ff.item import FFItem
 
 from lib.ff import requests
-from lib.ff.source_utils import FF_UA
-from lib.ff.resolve_utils import build_isa_url
+from lib.ff.source_utils import append_headers
 from lib.ff.log_utils import fflog, fflog_exc
 
+if TYPE_CHECKING:
+    from lib.ff.item import FFItem
+    from lib.sources import SourceItem, SourceTitleAlias
 
-def write_log(s: str):
-    try:
-        import time
-        log_path = os.environ.get('FF_LOG_PATH', 'fanfilm_tui.log')
-        with open(log_path, 'a', encoding='utf-8') as f:
-            f.write(f"[{time.strftime('%Y-%m-%d %H:%M:%S')}] {s}")
-    except Exception:
-        pass
+
+_BASE = 'https://vixsrc.to'
+_UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+       '(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36')
+_HEADERS: Dict[str, str] = {
+    'User-Agent': _UA,
+    'Referer': f'{_BASE}/',
+    'Origin': _BASE,
+}
+_STREAM_HEADERS: Dict[str, str] = {
+    'Referer': f'{_BASE}/',
+    'User-Agent': _UA,
+}
+_SCHEME = 'vixsrc://'
 
 
 class source:
-    ffitem: FFItem
-
     priority: ClassVar[int] = 1
     language: ClassVar[List[str]] = ['en']
 
-    def __init__(self):
-        self.domains = ['vixsrc.to']
+    ffitem: 'FFItem'
 
-    def movie(self, imdb: str, title: str, localtitle: str, aliases: list[SourceTitleAlias], year: str) -> Optional[str]:
-        try:
-            write_log(f"[VIXSRC] movie() called with: imdb={imdb!r}, title={title!r}, year={year!r}\n")
-            if not imdb:
-                write_log("[VIXSRC] movie() imdb is empty!\n")
-                return None
-            ret = urlencode({'imdb': imdb, 'type': 'movie'})
-            write_log(f"[VIXSRC] movie() returns query: {ret}\n")
-            return ret
-        except Exception as e:
-            write_log(f"[VIXSRC] movie() exception: {e!r}\n")
-            fflog_exc()
+    def __init__(self) -> None:
+        self.session = requests.Session()
+        self.session.headers.update(_HEADERS)
+
+    # ── public api ────────────────────────────────────────────────────────────
+
+    def movie(self, imdb: str, title: str, localtitle: str,
+              aliases: 'list[SourceTitleAlias]', year: str) -> Optional[str]:
+        tmdb = str(self.ffitem.tmdb_id or '')
+        if not tmdb:
             return None
+        return _SCHEME + urlencode({'type': 'movie', 'tmdb': tmdb})
 
-    def tvshow(self, imdb: str, tvdb: str, tvshowtitle: str, localtvshowtitle: str, aliases: list[SourceTitleAlias], year: str) -> Optional[str]:
-        try:
-            write_log(f"[VIXSRC] tvshow() called with: imdb={imdb!r}, tvshowtitle={tvshowtitle!r}, year={year!r}\n")
-            if not imdb:
-                write_log("[VIXSRC] tvshow() imdb is empty!\n")
-                return None
-            ret = urlencode({'imdb': imdb, 'type': 'tv'})
-            write_log(f"[VIXSRC] tvshow() returns query: {ret}\n")
-            return ret
-        except Exception as e:
-            write_log(f"[VIXSRC] tvshow() exception: {e!r}\n")
-            fflog_exc()
+    def tvshow(self, imdb: str, tvdb: str, tvshowtitle: str, localtvshowtitle: str,
+               aliases: 'list[SourceTitleAlias]', year: str) -> Optional[str]:
+        show_item = getattr(self.ffitem, 'show_item', None)
+        tmdb = str((show_item.tmdb_id if show_item else None) or self.ffitem.tmdb_id or '')
+        if not tmdb:
             return None
+        return _SCHEME + urlencode({'type': 'tv', 'tmdb': tmdb})
 
-    def episode(self, url: Optional[str], imdb: str, tvdb: str, title: str, premiered: str, season: str, episode: str) -> Optional[str]:
-        try:
-            write_log(f"[VIXSRC] episode() called with: url={url!r}, season={season!r}, episode={episode!r}\n")
-            if not url:
-                write_log("[VIXSRC] episode() url is empty!\n")
-                return None
-            data = {k: v[0] for k, v in parse_qs(url).items()}
-            data.update({'season': season, 'episode': episode})
-            ret = urlencode(data)
-            write_log(f"[VIXSRC] episode() returns query: {ret}\n")
-            return ret
-        except Exception as e:
-            write_log(f"[VIXSRC] episode() exception: {e!r}\n")
-            fflog_exc()
+    def episode(self, url: Optional[str], imdb: str, tvdb: str, title: str,
+                premiered: str, season: str, episode: str) -> Optional[str]:
+        if not url:
             return None
+        return f'{url}&s={int(season)}&e={int(episode)}'
 
-    def sources(self, url: Optional[str], hostDict: List[str], hostprDict: List[str]) -> List[SourceItem]:
-        result = []
+    def sources(self, url: Optional[str], hostDict: List[str],
+                hostprDict: List[str]) -> 'List[SourceItem]':
+        if not url:
+            return []
+        params = _decode(url)
+        if not params.get('tmdb'):
+            return []
         try:
-            write_log(f"[VIXSRC] sources() called with url={url!r}\n")
-            if not url:
-                write_log("[VIXSRC] sources() url is empty!\n")
-                return result
-
-            data = {k: v[0] for k, v in parse_qs(url).items()}
-            imdb = data.get('imdb', '')
-            content_type = data.get('type', 'movie')
-            write_log(f"[VIXSRC] sources() parsed data: imdb={imdb!r}, type={content_type!r}\n")
-
-            if content_type == 'tv':
-                target_url = f'https://vixsrc.to/tv/{imdb}/{data.get("season", "1")}/{data.get("episode", "1")}'
-            else:
-                target_url = f'https://vixsrc.to/movie/{imdb}'
-
-            write_log(f"[VIXSRC] sources() target_url={target_url}\n")
-            fflog(f'vixsrc query: {imdb!r} ({content_type})')
-            
-            # Simple check if target exists
-            sess = requests.Session()
-            resp = sess.get(target_url, headers={'User-Agent': FF_UA}, timeout=10)
-            write_log(f"[VIXSRC] sources() get target status: {resp.status_code}\n")
-            if resp.status_code != 200:
-                fflog(f'vixsrc query returned status: {resp.status_code}')
-                return result
-
-            result.append({
-                'source': 'vixsrc',
-                'quality': '1080p',
-                'language': 'en',
-                'url': target_url,
-                'info': '',
-                'filename': imdb,
-                'direct': False,
-                'debridonly': False,
-            })
-            write_log("[VIXSRC] sources() returns 1 source\n")
-            fflog('vixsrc sources: 1 result')
-        except Exception as e:
-            write_log(f"[VIXSRC] sources() exception: {e!r}\n")
+            return self._fetch(params)
+        except Exception:
             fflog_exc()
-        return result
+            return []
 
     def resolve(self, url: str) -> Optional[str]:
-        try:
-            write_log(f"[VIXSRC] resolve() called with url={url!r}\n")
-            fflog(f'vixsrc resolve: {url}')
-            sess = requests.Session()
-            sess.headers.update({'User-Agent': FF_UA})
+        return url
 
-            # 1. Establish session / load page (sets cookies)
-            write_log(f"[VIXSRC] resolve() requesting url={url}\n")
-            r_page = sess.get(url, timeout=10)
-            write_log(f"[VIXSRC] resolve() page response status={r_page.status_code}\n")
-            if r_page.status_code != 200:
-                fflog(f'vixsrc resolve page error: {r_page.status_code}')
-                return None
+    # ── helpers ───────────────────────────────────────────────────────────────
 
-            # 2. Derive API URL
-            if '/movie/' in url:
-                api_url = url.replace('/movie/', '/api/movie/')
-            elif '/tv/' in url:
-                api_url = url.replace('/tv/', '/api/tv/')
-            else:
-                write_log(f"[VIXSRC] resolve() unknown URL structure: {url}\n")
-                fflog(f'vixsrc resolve unknown URL structure: {url}')
-                return None
+    def _fetch(self, params: Dict[str, str]) -> 'List[SourceItem]':
+        tmdb = params['tmdb']
+        media_type = params.get('type', 'movie')
+        season = params.get('s', '')
+        episode = params.get('e', '')
 
-            # 3. Call vixsrc JSON API -> returns {"src": "/embed/ID?token=..."}
-            write_log(f"[VIXSRC] resolve() calling api_url={api_url}\n")
-            r_api = sess.get(api_url, headers={'Referer': url, 'Accept': 'application/json'}, timeout=10)
-            write_log(f"[VIXSRC] resolve() api response status={r_api.status_code}\n")
-            if r_api.status_code != 200:
-                fflog(f'vixsrc resolve api error: {r_api.status_code}')
-                return None
+        if media_type == 'tv':
+            api_path = f'/api/tv/{tmdb}/{season}/{episode}'
+        else:
+            api_path = f'/api/movie/{tmdb}'
 
-            src_path = r_api.json().get('src')
-            write_log(f"[VIXSRC] resolve() api returned src={src_path!r}\n")
-            if not src_path:
-                fflog('vixsrc resolve API response missing "src"')
-                return None
+        api_resp = self.session.get(f'{_BASE}{api_path}', timeout=10)
+        if not api_resp.ok:
+            fflog(f'api {api_path} → {api_resp.status_code}')
+            return []
 
-            embed_url = 'https://vixsrc.to' + src_path
+        src_path = api_resp.json().get('src', '')
+        if not src_path:
+            fflog('no src in api response')
+            return []
 
-            # 4. Fetch embed page (contains window.masterPlaylist JS block)
-            write_log(f"[VIXSRC] resolve() fetching embed_url={embed_url}\n")
-            r_embed = sess.get(embed_url, headers={'Referer': url}, timeout=10)
-            write_log(f"[VIXSRC] resolve() embed response status={r_embed.status_code}\n")
-            if r_embed.status_code != 200:
-                fflog(f'vixsrc resolve embed error: {r_embed.status_code}')
-                return None
+        embed_resp = self.session.get(f'{_BASE}{src_path}', timeout=10)
+        if not embed_resp.ok:
+            fflog(f'embed → {embed_resp.status_code}')
+            return []
 
-            # 5. Extract window.masterPlaylist
-            mp_block = re.search(
-                r"window\.masterPlaylist\s*=\s*\{(.*?)\}[\s,]*\}",
-                r_embed.text, re.DOTALL
-            )
-            if not mp_block:
-                write_log("[VIXSRC] resolve() window.masterPlaylist block NOT found!\n")
-                fflog('vixsrc resolve: window.masterPlaylist not found in embed page')
-                return None
+        mp_block = re.search(r'window\.masterPlaylist\s*=\s*(\{.+?\})\s*\n', embed_resp.text, re.DOTALL)
+        if not mp_block:
+            fflog('masterPlaylist block not found in embed')
+            return []
+        mp_text = mp_block.group(1)
 
-            block = mp_block.group(1)
+        token_match = re.search(r"['\"]token['\"]\s*:\s*['\"]([^'\"]+)['\"]", mp_text)
+        expires_match = re.search(r"['\"]expires['\"]\s*:\s*['\"]([^'\"]+)['\"]", mp_text)
+        url_match = re.search(r"\burl\s*:\s*['\"]([^'\"]+)['\"]", mp_text)
 
-            token_m   = re.search(r"['\"]token['\"]\s*:\s*['\"]([^'\"]+)['\"]", block)
-            expires_m = re.search(r"['\"]expires['\"]\s*:\s*['\"]([^'\"]+)['\"]", block)
-            url_m     = re.search(r"\burl\s*:\s*['\"]([^'\"]+)['\"]", r_embed.text)
+        token = token_match.group(1) if token_match else None
+        expires = expires_match.group(1) if expires_match else None
+        playlist_url_raw = url_match.group(1) if url_match else None
 
-            write_log(f"[VIXSRC] resolve() extracted fields: token={bool(token_m)}, expires={bool(expires_m)}, url={bool(url_m)}\n")
-            if not (token_m and expires_m and url_m):
-                fflog(f'vixsrc resolve: missing fields — '
-                      f'token={bool(token_m)} expires={bool(expires_m)} url={bool(url_m)}')
-                return None
+        if not token or not expires or not playlist_url_raw:
+            fflog('could not extract masterPlaylist from embed')
+            return []
 
-            playlist_url = (
-                f"{url_m.group(1)}"
-                f"?token={token_m.group(1)}"
-                f"&expires={expires_m.group(1)}"
-                f"&h=1&lang=en"
-            )
-            write_log(f"[VIXSRC] resolve() built playlist_url={playlist_url}\n")
-            fflog(f'vixsrc resolved HLS: {playlist_url}')
+        playlist_base = playlist_url_raw if playlist_url_raw.startswith('http') else f'{_BASE}{playlist_url_raw}'
+        sep = '&' if '?' in playlist_base else '?'
+        playlist_url = f'{playlist_base}{sep}ub=1&token={token}&expires={expires}&h=1'
 
-            # 6. Format for InputStream Adaptive
-            resolved_url = build_isa_url(playlist_url, referer=embed_url, origin='https://vixsrc.to', ua=FF_UA)
-            write_log(f"[VIXSRC] resolve() returns resolved_url={resolved_url!r}\n")
-            return resolved_url
-        except Exception as e:
-            write_log(f"[VIXSRC] resolve() exception: {e!r}\n")
-            fflog_exc()
-            return None
+        m3u8_resp = self.session.get(playlist_url, timeout=10)
+        if not m3u8_resp.ok:
+            fflog(f'playlist → {m3u8_resp.status_code}')
+            return []
+
+        audio_langs = set(re.findall(r'#EXT-X-MEDIA:TYPE=AUDIO[^\n]*LANGUAGE="([^"]+)"', m3u8_resp.text))
+        en_lang = next((lang for lang in audio_langs if lang.startswith('en')), None)
+        language = 'en' if (not audio_langs or en_lang) else ''
+        is_multi = en_lang is not None and len(audio_langs) > 1
+        info = 'Multi' if is_multi else ''
+
+        stream_headers = append_headers(_STREAM_HEADERS)
+        if is_multi:
+            isa_config = json.dumps({'media_audio_langcode_default': en_lang})
+            final_url = f'isa+{playlist_url}{stream_headers}|{isa_config}'
+        else:
+            final_url = f'isa+{playlist_url}{stream_headers}'
+
+        fflog(f'resolved → audio={audio_langs} multi={is_multi}')
+        return [{
+            'source': 'VIXSRC',
+            'quality': '1080p',
+            'language': language,
+            'info': info or '',
+            'url': final_url,
+            'direct': True,
+            'debridonly': False,
+        }]
+
+
+def _decode(url: str) -> Dict[str, str]:
+    if not url.startswith(_SCHEME):
+        return {}
+    parsed = parse_qs(url[len(_SCHEME):], keep_blank_values=True)
+    return {key: val[0] for key, val in parsed.items()}
+
+
+if __name__ == '__main__':
+    try:
+        from lib.ff.cmdline import DebugArgumentParser as ArgumentParser
+    except ImportError:
+        from argparse import ArgumentParser
+    parser = ArgumentParser(description='Test VixSrc source provider')
+    parser.add_argument('tmdb_id', help='TMDB ID')
+    parser.add_argument('--type', default='movie', choices=['movie', 'tv'])
+    parser.add_argument('--season', type=int, default=None)
+    parser.add_argument('--episode', type=int, default=None)
+    args = parser.parse_args()
+    src = source()
+    url = _SCHEME + urlencode({'type': args.type, 'tmdb': args.tmdb_id})
+    if args.type == 'tv' and args.season and args.episode:
+        url = f'{url}&s={args.season}&e={args.episode}'
+    from pprint import pprint
+    pprint(src.sources(url, [], []))

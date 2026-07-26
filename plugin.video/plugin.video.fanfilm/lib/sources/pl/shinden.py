@@ -474,21 +474,24 @@ class source:
         try:
             episodes_tbody = client.parseDOM(response, 'tbody', attrs={'class': 'list-episode-checkboxes'})
             if not episodes_tbody:
-                fflog(f'shinden/_find_ep: no tbody in {series_url} (len={len(response) if response else 0})')
+                fflog(f'no tbody in {series_url} (len={len(response) if response else 0})')
                 return None
 
             episode_rows = client.parseDOM(episodes_tbody, 'tr')
             if not episode_rows:
-                fflog(f'shinden/_find_ep: no tr in tbody for {series_url}')
+                fflog(f'no tr in tbody for {series_url}')
                 return None
 
-            fflog(f'shinden/_find_ep: {len(episode_rows)} episodes, searching ep {local_episode_num}')
+            fflog(f'{len(episode_rows)} episodes, searching ep {local_episode_num}')
 
-            # Direct match by episode number (with ±1 tolerance)
-            date_mismatch = False
+            # Date gap still explained by a broadcast hiatus, not a wrong cour/local-ep match.
+            _MAX_HIATUS_DAYS = 21
+
+            # Direct match by episode number (with ±1 tolerance). Trust an exact ep_num hit
+            # even on a hiatus-sized date mismatch; only defer to date-fallback below when
+            # the gap is too large to be a hiatus (likely wrong number match).
+            suspicious_candidate: Optional[Tuple[str, str]] = None
             for offset in [0, 1, -1]:
-                if date_mismatch:
-                    break
                 target_num = local_episode_num + offset
                 for row in episode_rows:
                     cols = client.parseDOM(row, 'td')
@@ -505,7 +508,7 @@ class source:
                         if links:
                             ep_title = cols[1].strip() if len(cols) > 1 else f"Odcinek {ep_num}"
                             ep_title = re.sub(r'<[^>]+>', '', ep_title).strip()
-                            # Verify date only for exact match (not ±1)
+                            match = (self.base_link + links[0], ep_title)
                             if offset == 0 and air_date and len(cols) >= 5:
                                 try:
                                     ep_date_str = re.sub(r'<[^>]+>', '', cols[4]).strip()
@@ -516,14 +519,22 @@ class source:
                                     else:
                                         ep_date = None
                                     if ep_date and ep_date != air_date:
+                                        gap = abs((ep_date - air_date).days)
+                                        if gap > _MAX_HIATUS_DAYS:
+                                            fflog(
+                                                f'ep {ep_num} found by number, but date {ep_date} != {air_date} '
+                                                f'(gap={gap}d) — too large for a hiatus, trying date-fallback first')
+                                            suspicious_candidate = match
+                                            break
                                         fflog(
-                                            f'shinden/_find_ep: ep {ep_num} found by number but date {ep_date} != {air_date} — trying by date')
-                                        date_mismatch = True
-                                        break
+                                            f'ep {ep_num} found by number, date {ep_date} != {air_date} '
+                                            f'(gap={gap}d, hiatus?) — keeping number match')
                                 except Exception:
                                     pass
-                            if not date_mismatch:
-                                return (self.base_link + links[0], ep_title)
+                            if suspicious_candidate is None:
+                                return match
+                if suspicious_candidate is not None:
+                    break
 
             # Fallback: match by air date
             if air_date:
@@ -551,6 +562,10 @@ class source:
                                 return (self.base_link + links[0], ep_title)
                     except Exception:
                         continue
+
+            if suspicious_candidate is not None:
+                fflog(f'date-fallback found nothing better — using suspicious number match {suspicious_candidate}')
+                return suspicious_candidate
 
             return None
 

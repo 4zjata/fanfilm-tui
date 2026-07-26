@@ -12,7 +12,7 @@ from __future__ import annotations
 import pickle
 import uuid
 import xml.etree.ElementTree as ET
-from typing import Dict, List, Optional, Tuple, TYPE_CHECKING, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar
 from urllib.parse import parse_qs, quote, urlencode
 
 from lib.ff import requests
@@ -34,6 +34,13 @@ if composite_enabled:
     icon = xbmcaddon.Addon(composite_plugin).getAddonInfo('icon')
 COMPOSITE_PATH = f"special://profile/addon_data/{composite_plugin}/cache/servers/"
 CACHE_NAME = 'plexhome_user.pcache'
+
+_LANG_ISO = {'pol': 'pl', 'pla': 'pl', 'pl': 'pl', 'eng': 'en', 'en': 'en'}
+
+
+def _norm_lang(code: str) -> str:
+    code = (code or '').lower()
+    return _LANG_ISO.get(code, code[:2] if len(code) >= 2 else code)
 
 
 def get_composite_cache(cache=''):
@@ -66,7 +73,7 @@ class source:
     ffitem: FFItem
 
     priority: ClassVar[int] = 1
-    language: ClassVar[List[str]] = ['pl', 'en']
+    language: ClassVar[list[str]] = ['pl', 'en']
 
     has_color_identify2: bool = True
     use_premium_color: bool = True
@@ -112,16 +119,19 @@ class source:
                 server = {}
                 server['name'] = device.get('name')
                 server['accessToken'] = device.get('accessToken')
-                server.update(device.find('./Connection[@local="0"]').attrib)
+                # zachowaj wszystkie połączenia, lokalne (LAN) najpierw
+                conns = [c.attrib for c in device.findall('./Connection')]
+                conns.sort(key=lambda c: c.get('local') != '1')
+                server['connections'] = conns
                 self.servers.append(server)
             except Exception:
                 continue
 
-        fflog(f"Plex enabled - found: {len(server_list)} servers")
+        fflog(f"Plex enabled - found: {len(self.servers)} servers")
 
     # ── public api ─────────────────────────────────────────────────────────
 
-    def movie(self, imdb: str, title: str, localtitle: str, aliases: list[SourceTitleAlias], year: str) -> Optional[str]:
+    def movie(self, imdb: str, title: str, localtitle: str, aliases: list[SourceTitleAlias], year: str) -> str | None:
         self.init()
         try:
             if not self.cache_status:
@@ -132,7 +142,7 @@ class source:
         except Exception:
             return
 
-    def tvshow(self, imdb: str, tvdb: str, tvshowtitle: str, localtvshowtitle: str, aliases: list[SourceTitleAlias], year: str) -> Optional[str]:
+    def tvshow(self, imdb: str, tvdb: str, tvshowtitle: str, localtvshowtitle: str, aliases: list[SourceTitleAlias], year: str) -> str | None:
         self.init()
         try:
             if not self.cache_status:
@@ -150,7 +160,7 @@ class source:
         except Exception:
             return
 
-    def episode(self, url: Optional[str], imdb: str, tvdb: str, title: str, premiered: str, season: str, episode: str) -> Optional[str]:
+    def episode(self, url: str | None, imdb: str, tvdb: str, title: str, premiered: str, season: str, episode: str) -> str | None:
         try:
             if url is None:
                 return
@@ -167,190 +177,259 @@ class source:
         except Exception:
             return
 
-    def sources(self, url: Optional[str], hostDict: List[str], hostprDict: List[str]) -> 'List[SourceItem]':
+    def sources(self, url: str | None, hostDict: list[str], hostprDict: list[str]) -> list[SourceItem]:
         self.init()
+        sources = []
         try:
-            sources = []
             if url is None:
                 return sources
             url = parse_qs(url)
             url = dict([(i, url[i][0]) if url[i] else (i, '') for i in url])
 
-            if not composite_enabled:
+            if not composite_enabled or not self.cache_status:
                 return sources
-            if not self.cache_status:
-                return sources
+
             for server in self.servers:
-                if 'tvshowtitle' in url:
-                    titles = [url['tvshowtitle'], url['localtvshowtitle']]
-                    try:
-                        self.headers['X-Plex-Token'] = server['accessToken']
-                        for title in titles:
-                            try:
-                                fflog(f'query: {title!r}')
-                                build_url = self.search_link.format(
-                                    scheme=server['protocol'],
-                                    IP=server['address'],
-                                    port=server['port'],
-                                    path='search',
-                                    query=quote(title),
-                                )
-                                r = self.session.get(
-                                    build_url,
-                                    headers=self.headers,
-                                    verify=False,
-                                    timeout=3,
-                                )
-                                show = ET.fromstring(r.text)
-                                shows = [s.get('key') for s in show.findall('./Directory')]
-                                kategories = [s.get('librarySectionTitle') for s in show.findall('./Directory')]
-                                fflog(f'search: {len(shows)} results')
-                                # show = show.find("./Directory").get("key")
-                                if isinstance(show[0], str):
-                                    break
-                            except AttributeError:
-                                continue
-                            except requests.Timeout:
-                                fflog(
-                                    f"Plex connection timeout for server: {server['name']} ",
-                                )
-                        ##
-                        for show in shows:
-                            seas_url = self.server_url.format(
-                                scheme=server['protocol'],
-                                IP=server['address'],
-                                port=server['port'],
-                                path=show,
-                            )
-                            seas_list = self.session.get(
-                                seas_url, headers=self.headers, verify=False, timeout=3
-                            )
-                            seas = ET.fromstring(seas_list.text)
-                            try:
-                                ep_path = seas.find(
-                                    f'./Directory[@title="Season {url["season"]}"]'
-                                ).get('key')
-                            except AttributeError:
-                                fflog(f"season {url['season']} not found")
-                                continue
+                if not self.select_connection(server):
+                    continue
+                self.headers['X-Plex-Token'] = server['accessToken']
+                try:
+                    if 'tvshowtitle' in url:
+                        sources.extend(self._sources_episode(server, url))
+                    else:
+                        sources.extend(self._sources_movie(server, url))
+                except Exception as error:
+                    fflog(f'Plex parse error: {error}')
+        except Exception as error:
+            fflog(f'Plex source error: {error}')
+            return sources
 
-                        ep_url = self.server_url.format(
-                            scheme=server['protocol'],
-                            IP=server['address'],
-                            port=server['port'],
-                            path=ep_path,
-                        )
-                        ep_list = self.session.get(
-                            ep_url, headers=self.headers, verify=False, timeout=3
-                        )
-                        episodes = ET.fromstring(ep_list.text)
-                        episodes = episodes.findall(
-                            f'./Video[@type="episode"][@index="{url["episode"]}"]'
-                            f'[@parentTitle="Season {url["season"]}"]'
-                        )
-
-                        for episode in episodes:
-                            src = self.parse_source_data(server, episode)
-
-                            sources.append(
-                                {
-                                    'source': src['name'],
-                                    'quality': source_utils.get_quality(
-                                        src['videoResolution']
-                                    ),
-                                    'language': src['language'],
-                                    'url': self.composite_pattern.format(
-                                        uri=src['uri'], key=src['key']
-                                    ),
-                                    'info': src['videoinfo']
-                                    + ' | '
-                                    + src['audioinfo']
-                                    + '| '
-                                    + src['lang_type'],
-                                    'direct': True,
-                                    'debridonly': False,
-                                    'icon': icon,
-                                }
-                            )
-
-                    except Exception as e:
-                        fflog(f'Plex series parse error: {e}')
-                else:
-                    titles = [url['title'], url['localtitle']]
-                    self.headers['X-Plex-Token'] = server['accessToken']
-                    for title in titles:
-                        try:
-                            fflog(f'query: {title!r}')
-                            build_url = self.search_link.format(
-                                scheme=server['protocol'],
-                                IP=server['address'],
-                                port=server['port'],
-                                path='search',
-                                query=quote(title),
-                            )
-
-                            r = self.session.get(
-                                build_url, headers=self.headers, verify=False, timeout=3
-                            )
-
-                            results = ET.fromstring(r.text)
-                            results = results.findall(
-                                f'./Video[@type="movie"][@year="{url["year"]}"]'
-                            )
-                            fflog(f'search: {len(results)} results')
-                            if not results:
-                                continue
-                            for result in results:
-                                src = self.parse_source_data(server, result)
-
-                                sources.append(
-                                    {
-                                        'source': src['name'],
-                                        'quality': source_utils.get_quality(
-                                            src['videoResolution']
-                                        ),
-                                        'language': src['language'],
-                                        'url': self.composite_pattern.format(
-                                            uri=src['uri'], key=src['key']
-                                        ),
-                                        'info': src['videoinfo']
-                                        + ' | '
-                                        + src['audioinfo']
-                                        + '| '
-                                        + src['lang_type'],
-                                        'direct': True,
-                                        'debridonly': False,
-                                    }
-                                )
-
-                        except requests.Timeout:
-                            print(
-                                f"Plex connection timeout for server {server['name']}"
-                            )
-                            pass
-
-        except Exception as e:
-            fflog(f'Plex source error: {e}')
-            return
+        # deduplikacja - ten sam plik bywa zwracany kilka razy (różne biblioteki/huby)
+        seen = set()
+        sources = [source for source in sources if not (source['url'] in seen or seen.add(source['url']))]
 
         fflog(f'sources: {len(sources)}')
         return sources
 
-    def resolve(self, url: str) -> Optional[str]:
+    def resolve(self, url: str) -> str | None:
         return url
+
+    # ── wyszukiwanie ───────────────────────────────────────────────────────
+
+    def _sources_movie(self, server, url) -> list[SourceItem]:
+        results = []
+        keys = []
+        for title in self._title_variants(url['title'], url['localtitle']):
+            root = self._search(server, title)
+            if root is None:
+                continue
+            movies = root.findall(f'./Video[@type="movie"][@year="{url["year"]}"]')
+            fflog(f'search: {len(movies)} results')
+            keys.extend(movie.get('key') for movie in movies)
+
+        for metadata_key in dict.fromkeys(keys):
+            video = self._fetch_metadata(server, metadata_key)
+            if video is None:
+                continue
+            results.append(self._build_source(server, video))
+        return results
+
+    def _sources_episode(self, server, url) -> list[SourceItem]:
+        results = []
+        shows = []
+        for title in self._title_variants(url['tvshowtitle'], url['localtvshowtitle']):
+            root = self._search(server, title)
+            if root is None:
+                continue
+            shows = [directory.get('key') for directory in root.findall('./Directory')]
+            fflog(f'search: {len(shows)} results')
+            if shows:
+                break
+
+        episodes_path = None
+        for show in shows:
+            seasons = self._get(server, show)
+            if seasons is None:
+                continue
+            season = seasons.find(f'./Directory[@title="Season {url["season"]}"]')
+            if season is None:
+                fflog(f"season {url['season']} not found")
+                continue
+            episodes_path = season.get('key')
+
+        if episodes_path is None:
+            return results
+
+        episode_list = self._get(server, episodes_path)
+        if episode_list is None:
+            return results
+
+        episodes = episode_list.findall(
+            f'./Video[@type="episode"][@index="{url["episode"]}"]'
+            f'[@parentTitle="Season {url["season"]}"]'
+        )
+        for episode in episodes:
+            video = self._fetch_metadata(server, episode.get('key'))
+            if video is None:
+                continue
+            results.append(self._build_source(server, video))
+        return results
 
     # ── helpers ────────────────────────────────────────────────────────────
 
-    def parse_source_data(self, server, xml):
+    def _title_variants(self, primary: str, secondary: str) -> list[str]:
+        variants = [primary, secondary]
+        return list(dict.fromkeys(variant for variant in variants if variant))
+
+    def select_connection(self, server) -> bool:
+        """Wstaw do server pierwsze osiągalne połączenie (lokalne najpierw),
+        żeby reszta sources() działała bez zmian. Zwraca False, gdy żadne nie odpowiada."""
+        for conn in server['connections']:
+            try:
+                test = '{protocol}://{address}:{port}/'.format(**conn)
+                self.session.get(test, headers={'X-Plex-Token': server['accessToken']},
+                                 verify=False, timeout=3)
+                server.update(conn)
+                return True
+            except Exception:
+                continue
+        return False
+
+    def _search(self, server, title: str) -> ET.Element | None:
+        fflog(f'query: {title!r}')
+        build_url = self.search_link.format(
+            scheme=server['protocol'], IP=server['address'],
+            port=server['port'], path='search', query=quote(title))
+        try:
+            response = self.session.get(build_url, headers=self.headers, verify=False, timeout=3)
+            return ET.fromstring(response.text)
+        except requests.Timeout:
+            fflog(f"Plex connection timeout for server: {server['name']}")
+        except Exception as error:
+            fflog(f'Plex search error: {error}')
+        return None
+
+    def _get(self, server, path) -> ET.Element | None:
+        detail_url = self.server_url.format(
+            scheme=server['protocol'], IP=server['address'],
+            port=server['port'], path=path)
+        try:
+            response = self.session.get(detail_url, headers=self.headers, verify=False, timeout=3)
+            return ET.fromstring(response.text)
+        except Exception as error:
+            fflog(f'Plex GET error [{path}]: {error}')
+            return None
+
+    def _fetch_metadata(self, server, metadata_key) -> ET.Element | None:
+        """Pobierz /library/metadata/<id> - dokładnie ten zasób, którego używa
+        Composite przy odtwarzaniu - i zwróć <Video>, gdy item jest grywalny.
+        Composite wywala się (IndexError, playback.py:661: parts[media_index]),
+        gdy któraś <Media> nie ma <Part>; takie itemy odrzucamy (None), żeby nie
+        trafiły na listę źródeł."""
+        detail_url = self.server_url.format(
+            scheme=server['protocol'], IP=server['address'],
+            port=server['port'], path=metadata_key)
+        try:
+            response = self.session.get(detail_url, headers=self.headers, verify=False, timeout=3)
+        except Exception as error:
+            fflog(f'metadata fetch failed [{metadata_key}]: {error}')
+            return None
+
+        try:
+            video = ET.fromstring(response.text).find('./Video')
+        except Exception as error:
+            fflog(f'metadata parse failed [{metadata_key}]: {error}')
+            return None
+        if video is None:
+            fflog(f'metadata [{metadata_key}]: brak <Video> w odpowiedzi - pomijam')
+            return None
+
+        medias = video.findall('./Media')
+
+        # >>> TEMP DEBUG XML — USUNĄĆ przed wydaniem (zrzut samych <Media> do logu) >>>
+        media_xml = ''.join(ET.tostring(media, encoding='unicode') for media in medias)
+        fflog('\n===== PLEX XML DUMP [{key}] {title!r} =====\n{xml}===== /PLEX XML DUMP ====='.format(
+            key=metadata_key, title=video.get('title'), xml=media_xml))
+        # <<< TEMP DEBUG XML — USUNĄĆ przed wydaniem <<<
+
+        # struktura każdego itemu - żeby wyłapać też kształty inne niż "brak <Part>"
+        media_summary = [
+            {
+                'height': media.get('height'),
+                'part': part is not None,
+                'size': (part.get('size') if part is not None else None),
+                'file': (part.get('file') if part is not None else None),
+            }
+            for media in medias
+            for part in (media.find('./Part'),)
+        ]
+        fflog(f'metadata [{metadata_key}]: media={media_summary}')
+
+        if not medias:
+            fflog(f'metadata [{metadata_key}]: brak <Media> - pomijam')
+            return None
+        if not all(media.find('./Part') is not None for media in medias):
+            fflog(f'metadata [{metadata_key}]: <Media> bez <Part> (wywala Composite) - pomijam')
+            return None
+        return video
+
+    def _build_source(self, server, video) -> SourceItem:
+        src = self.parse_source_data(server, video)
+        return {
+            'source': src['name'],
+            'quality': src['quality'],
+            'language': src['language'],
+            'url': self.composite_pattern.format(uri=src['uri'], key=src['key']),
+            'info': src['lang_type'],
+            'info2': src['videoinfo'] + ' | ' + src['audioinfo'],
+            'size': src['size'],
+            'filename': src['file'],
+            'direct': True,
+            'debridonly': False,
+            'icon': icon,
+            'premium': True,
+        }
+
+    def parse_source_data(self, server, xml) -> dict[str, Any]:
         src = server
         src['key'] = xml.get('key')
-        src.update(xml.find('./Media').attrib)
-        src['file'] = xml.find('.//Part').get('file').split('/')[-1]
+        # przy wielu wersjach (<Media>) bierz najwyższą rozdzielczość
+        media = max(xml.findall('./Media'), key=lambda m: int(m.get('height') or 0))
+        src.update(media.attrib)
+        part = media.find('./Part')
+        file = (part.get('file') if part is not None else None) or ''
+        src['file'] = file.split('/')[-1]
+        size = part.get('size') if part is not None else None
+        src['size'] = source_utils.convert_size(int(size)) if size else ''
+        # jakość z realnej rozdzielczości - videoResolution Plexa bywa zawyżony (np. "4k" dla 1080p)
+        src['quality'] = source_utils.quality_from_resolution(
+            int(src.get('width') or 0), int(src.get('height') or 0))
         src['videoinfo'] = (
             src['videoCodec'] + ' ' + src['videoFrameRate'] + ' ' + src['container']
         )
-        src['audioinfo'] = src['audioCodec'] + ' ' + src['audioChannels'] + 'CH '
-        src['language'], src['lang_type'] = source_utils.get_lang_by_type(src['file'])
+        # layout audio (np. "5.1") z wybranego strumienia jest czytelniejszy niż surowe audioChannels ("6CH")
+        audio_streams = part.findall('./Stream[@streamType="2"]') if part is not None else []
+        selected_streams = [stream for stream in audio_streams if stream.get('selected') == '1']
+        audio_stream = (selected_streams or audio_streams or [None])[0]
+        layout = (audio_stream.get('audioChannelLayout') if audio_stream is not None else '') or ''
+        layout = layout.split('(')[0].strip()
+        channels = layout if layout else (src.get('audioChannels', '') + 'CH')
+        src['audioinfo'] = src['audioCodec'] + ' ' + channels + ' '
+
+        # Język z audio streams — PL ma priorytet; fallback do nazwy pliku
+        _, lang_type = source_utils.get_lang_by_type(src['file'])
+        audio_lang_codes = [
+            _norm_lang(s.get('languageCode') or '')
+            for s in audio_streams
+            if s.get('languageCode')
+        ]
+        if audio_lang_codes:
+            lang = 'pl' if 'pl' in audio_lang_codes else audio_lang_codes[0]
+            multi_part = 'Multi' if len(set(audio_lang_codes)) > 1 else ''
+        else:
+            lang, lang_type = source_utils.get_lang_by_type(src['file'])
+            multi_part = ''
+        src['language'] = lang
+        src['lang_type'] = ' | '.join(part for part in [lang_type, multi_part] if part)
 
         return src
-

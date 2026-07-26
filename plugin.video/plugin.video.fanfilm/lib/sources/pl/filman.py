@@ -64,6 +64,10 @@ class source:
     RE_EPISODE_LINK = re.compile(r'<a href="(.*?)">\s*\[s(\d+)e(\d+)\]\s*(.*?)\s*</a>', re.DOTALL)
     RE_YEAR = re.compile(r'<div class="film_year">(\d{4})</div>')
     RE_CSRF = re.compile(r'(?:name="_csrf" value="|csrf-token" content=")([^"]+)"')
+    RE_AJAX_BLOCK: ClassVar[re.Pattern] = re.compile(
+        r'<a href="(https://filman\.cc/([ms])/[^"]+)"[^>]*>(.*?)</a>', re.DOTALL)
+    RE_AJAX_TITLE: ClassVar[re.Pattern] = re.compile(r'<div class="title">([^<]+)</div>')
+    RE_AJAX_YEAR: ClassVar[re.Pattern] = re.compile(r'<div class="year">(\d{4})</div>')
 
     TIME_UNITS: ClassVar[Dict[str, int]] = {
         'bez': 1,
@@ -140,18 +144,25 @@ class source:
                 fflog(f"filman: query {search_title!r}")
                 resp = self._filman_get(self.search_link.format(title=quote_plus(search_title)))
                 if resp is None:
-                    continue
-                page = resp.text
-                if len(page) == 0:
-                    # _filman_get already retried once — origin is blocking us, no point trying other queries
-                    fflog("filman: empty body after retry — server is blocking, abort search")
-                    break
-                posters = page.count('<div class="poster">')
-                fflog(f"filman: search len={len(page)} posters={posters}")
-                # snippet only when we got content but no posters — sentinel for HTML layout change
-                if posters == 0:
-                    fflog(f"filman: no posters in response, snippet={page[:500]!r}")
-                match = self._match_results(page, search_title, alias_titles, year, 'movie')
+                    fflog("filman: HTML search failed — AJAX fallback")
+                    page = self._ajax_search(search_title)
+                    if page is None:
+                        continue
+                    match = self._ajax_match(page, search_title, alias_titles, year, 'movie')
+                elif not resp.text:
+                    fflog("filman: empty body after retry — AJAX fallback")
+                    page = self._ajax_search(search_title)
+                    if page is None:
+                        fflog("filman: AJAX also failed — aborting search")
+                        break
+                    match = self._ajax_match(page, search_title, alias_titles, year, 'movie')
+                else:
+                    page = resp.text
+                    posters = page.count('<div class="poster">')
+                    fflog(f"filman: search len={len(page)} posters={posters}")
+                    if posters == 0:
+                        fflog(f"filman: no posters in response, snippet={page[:500]!r}")
+                    match = self._match_results(page, search_title, alias_titles, year, 'movie')
                 fflog(f"filman: match {match}")
                 if match:
                     results.append({
@@ -387,6 +398,7 @@ class source:
                 cookie_dict = self.session.cookies.get_dict()
                 cache.cache_insert('filman_session_cookies', json.dumps(cookie_dict), control.providercacheFile)
                 fflog('login: ok, session cached')
+                control.sleep(4000)
                 return True
 
             if "nieprawidłowy kod Cap" in response.text:
@@ -451,6 +463,57 @@ class source:
         except Exception:
             fflog_exc()
 
+    # ── AJAX search ───────────────────────────────────────────────────────────
+
+    def _get_ajax_csrf(self) -> Optional[str]:
+        if getattr(self, '_ajax_csrf', None):
+            return self._ajax_csrf
+        try:
+            resp = self.session.get(self.base_link, verify=False, allow_redirects=False)
+            if resp.status_code == 200:
+                csrf_match = self.RE_CSRF.search(resp.text)
+                if csrf_match:
+                    self._ajax_csrf = csrf_match.group(1)
+                    return self._ajax_csrf
+        except Exception:
+            fflog_exc()
+        return None
+
+    def _ajax_search(self, phrase: str) -> Optional[str]:
+        """POST to /szukam AJAX search endpoint. Returns HTML or None on auth/network failure."""
+        csrf = self._get_ajax_csrf()
+        if not csrf:
+            return None
+        ajax_headers = {'X-Requested-With': 'XMLHttpRequest', 'Referer': self.base_link + '/'}
+        try:
+            resp = self.session.post(
+                self.base_link + '/szukam',
+                data={'phrase': phrase, '_csrf': csrf},
+                headers=ajax_headers,
+                verify=False,
+                allow_redirects=False,
+            )
+            if resp.status_code in (301, 302) and '/logowanie' in resp.headers.get('Location', ''):
+                fflog('filman: szukam → /logowanie, re-authenticating')
+                if not self.login():
+                    return None
+                self._ajax_csrf = None
+                csrf = self._get_ajax_csrf()
+                if not csrf:
+                    return None
+                resp = self.session.post(
+                    self.base_link + '/szukam',
+                    data={'phrase': phrase, '_csrf': csrf},
+                    headers=ajax_headers,
+                    verify=False,
+                    allow_redirects=False,
+                )
+            if resp.status_code == 200 and resp.text:
+                return resp.text
+        except Exception:
+            fflog_exc()
+        return None
+
     @staticmethod
     def _cache_get(key: str) -> Optional[Tuple[Any, int]]:
         cached = cache.cache_get(key, control.providercacheFile)
@@ -500,20 +563,47 @@ class source:
                 continue
         return candidates
 
-    def _match_results(self, page_content: str, primary_title: str, aliases: List[str], year: int, media_type: str) -> Optional[Tuple[str, str]]:
-        candidates = self._parse_search_results(page_content, year, media_type)
+    @staticmethod
+    def _match_candidates(candidates: List[Dict[str, Any]], primary_title: str, aliases: List[str]) -> Optional[Tuple[str, str]]:
         search_clean = cleantitle.get_simple(primary_title)
-        alias_cleans = {cleantitle.get_simple(a) for a in aliases if a}
+        alias_cleans = {cleantitle.get_simple(alias) for alias in aliases if alias}
         for candidate in candidates:
-            if any(p == search_clean for p in candidate['title_parts_clean']):
+            if any(part == search_clean for part in candidate['title_parts_clean']):
                 return (candidate['href'], candidate['full_title'])
         for candidate in candidates:
-            if any(p in alias_cleans for p in candidate['title_parts_clean']):
+            if any(part in alias_cleans for part in candidate['title_parts_clean']):
                 return (candidate['href'], candidate['full_title'])
         for candidate in candidates:
-            if any(source_utils._levenshtein(p, search_clean) <= 3 for p in candidate['title_parts_clean']):
+            if any(source_utils._levenshtein(part, search_clean) <= 3 for part in candidate['title_parts_clean']):
                 return (candidate['href'], candidate['full_title'])
         return None
+
+    def _match_results(self, page_content: str, primary_title: str, aliases: List[str], year: int, media_type: str) -> Optional[Tuple[str, str]]:
+        candidates = self._parse_search_results(page_content, year, media_type)
+        return self._match_candidates(candidates, primary_title, aliases)
+
+    def _parse_ajax_results(self, html: str, year: int, media_type: str) -> List[Dict[str, Any]]:
+        candidates = []
+        for block_match in self.RE_AJAX_BLOCK.finditer(html):
+            href = block_match.group(1)
+            path_type = block_match.group(2)
+            block_content = block_match.group(3)
+            if (media_type == 'movie' and path_type != 'm') or (media_type == 'tvshow' and path_type != 's'):
+                continue
+            title_match = self.RE_AJAX_TITLE.search(block_content)
+            if not title_match:
+                continue
+            year_match = self.RE_AJAX_YEAR.search(block_content)
+            if year_match and year and abs(int(year_match.group(1)) - int(year)) > 1:
+                continue
+            full_title = unescape(utils.decode_title_from_latin1(title_match.group(1).strip()))
+            parts = [cleantitle.get_simple(part.strip()) for part in full_title.split('/') if part.strip()]
+            candidates.append({'href': href, 'full_title': full_title, 'title_parts_clean': parts})
+        return candidates
+
+    def _ajax_match(self, html: str, primary_title: str, aliases: List[str], year: int, media_type: str) -> Optional[Tuple[str, str]]:
+        candidates = self._parse_ajax_results(html, year, media_type)
+        return self._match_candidates(candidates, primary_title, aliases)
 
     def _filman_episode_url(self, tmdb, show_title: str, episode_number_str: str,
                              absolute_episode_number: int, queries, alias_titles, year) -> Optional[Tuple[str, str]]:
@@ -527,12 +617,20 @@ class source:
             fflog(f"filman: query {search_title!r} ({year})")
             resp = self._filman_get(self.search_link.format(title=quote_plus(search_title)))
             if resp is None:
-                continue
-            if len(resp.text) == 0:
-                # _filman_get already retried — origin blocking, abort
-                fflog("filman: empty body after retry — server is blocking, abort search")
-                break
-            result = self._match_results(resp.text, search_title, alias_titles, year, 'tvshow')
+                fflog("filman: HTML search failed — AJAX fallback")
+                page = self._ajax_search(search_title)
+                if page is None:
+                    continue
+                result = self._ajax_match(page, search_title, alias_titles, year, 'tvshow')
+            elif not resp.text:
+                fflog("filman: empty body after retry — AJAX fallback")
+                page = self._ajax_search(search_title)
+                if page is None:
+                    fflog("filman: AJAX also failed — aborting")
+                    break
+                result = self._ajax_match(page, search_title, alias_titles, year, 'tvshow')
+            else:
+                result = self._match_results(resp.text, search_title, alias_titles, year, 'tvshow')
             if result:
                 # first show match wins — if episode page parse fails here, don't refetch via other queries (likely same show)
                 return self._extract_episode_url(result, episode_number_str, absolute_episode_number, tmdb)

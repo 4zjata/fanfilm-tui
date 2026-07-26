@@ -29,7 +29,7 @@ from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 from lib.ff import requests
 from lib.ff.item import FFItem
 from lib.ff.source_utils import DEFAULT_UA, FF_UA
-from lib.ff.resolve_utils import resolve_rcp, resolve_vsembed, resolve_swish, build_isa_url
+from lib.ff.resolve_utils import build_isa_url, resolve_rcp, resolve_vsembed, resolve_swish  # fork: resolvers consolidated in lib.ff.resolve_utils
 from lib.ff.log_utils import fflog, fflog_exc
 
 if TYPE_CHECKING:
@@ -44,7 +44,7 @@ _HEADERS = {
 }
 
 # vsrcc requires browser-level JS/cookies; xps is CF-protected JS-only
-_SKIP_PLAYERS = {'vsrcc', 'xps'}
+_SKIP_PLAYERS = {'vsrcc', 'xps', 'vsrc', 'vpls', 'vkng'}
 
 _PLAYER_MAP = {
     'vsrc':  ('https://vidsrc.me/embed/movie/{imdb}',

@@ -7,7 +7,7 @@ Dystrybuowane na licencji MIT <https://mit-license.org>
 """
 
 from __future__ import annotations
-from typing import Sequence, ClassVar, List, Tuple, Dict, Optional, TYPE_CHECKING
+from typing import Sequence, ClassVar, List, Tuple, Optional, TYPE_CHECKING
 import re
 import time
 import sys
@@ -367,22 +367,29 @@ class _source:
             fflog(f'resolve: error looking up last_sources: {e!r}')
 
         player_link_after_redirection = True
+        force_confirm = False
+        PROCEED_TO_PURCHASE = object()
 
-        def _check_on_account_link_before_play(on_account_link):
-            """Test and possibly repair inactive link"""
+        def _check_on_account_link_before_play(on_account_link, allow_repurchase=False):
+            """Test and possibly repair inactive link.
+
+            When ``allow_repurchase`` is set and the on-account link turns out to be
+            dead (the file expired / is no longer on the account), return
+            ``PROCEED_TO_PURCHASE`` so the caller falls through to a fresh paid download.
+            """
             link = on_account_link
 
             # Only sciagaj links
             if '/sciagaj/' in link:
                 status, location, text = self.web.safe_get(link, allow_redirects=False)
 
-                # 200 — link inactive
+                # 200 — link dead (file expired / no longer on the account)
                 if status == 200:
                     control.execute('Dialog.Close(notification,true)')
-                    if text and 'dla podanego linka Premium' in text:
-                        control.dialog.ok(f'{self.PROVIDER}', 'Wykorzystano limit połączeń dla tego źródła.')
-                    else:
-                        control.dialog.ok(f'{self.PROVIDER}', 'Link wygasł.')
+                    if allow_repurchase:
+                        fflog('on-account link dead, re-downloading from source')
+                        return PROCEED_TO_PURCHASE
+                    control.dialog.ok(f'{self.PROVIDER}', 'Link wygasł.')
                     return None
 
                 # 302 — follow redirect
@@ -438,7 +445,10 @@ class _source:
                 on_account_link = specific_source_data.get('on_account_link', '')
                 if on_account_link:
                     on_account_link = on_account_link.replace('%2F', '-')
-                    return _check_on_account_link_before_play(on_account_link)
+                    result = _check_on_account_link_before_play(on_account_link, allow_repurchase=True)
+                    if result is not PROCEED_TO_PURCHASE:
+                        return result
+                    force_confirm = True
 
         self.login()
 
@@ -446,7 +456,7 @@ class _source:
         fflog(f'resolve: {filename=}')
 
         auto_purchase = settings.getBool(f"{self.PROVIDER}.auto")
-        if not auto_purchase:
+        if force_confirm or not auto_purchase:
             limit_info = self.web.get_account_info()
             limit_info = client.parseDOM(limit_info, 'div', attrs={'class': 'textPremium'})
             remaining_limit = str(client.parseDOM(limit_info, 'b')[-1])
@@ -465,6 +475,7 @@ class _source:
                 filename=filename,
                 charge=size_info,
                 remaining=remaining_limit,
+                note='Link wygasł — konieczne ponowne pobranie.' if force_confirm else '',
             ):
                 return False
 
@@ -1106,9 +1117,10 @@ class _source:
                     if stripped not in titles and stripped not in extra_titles:
                         extra_titles.append(stripped)
 
-                # Remove .sXX from end
-                if re.search(r'\.s\d{1,2}$', t):
-                    base = re.sub(r'\.s\d{1,2}$', '', t)
+                # Remove episode suffix (.s01e06 or .s01) from search queries
+                ep_suffix = re.search(r'[. ]s\d{1,2}e\d{1,4}$|\.s\d{1,2}$', t, flags=re.I)
+                if ep_suffix:
+                    base = t[:ep_suffix.start()]
                     if base not in titles and base not in extra_titles:
                         extra_titles.append(base)
 
@@ -1340,7 +1352,7 @@ class _source:
             return notes_list_cleaned
         return notes_list
 
-    def files_on_user_account(self, force: bool = False):
+    def files_on_user_account(self):
         library_cache, library_links2, notes_list = self._fetch_files_on_user_account()
         return library_cache, list(library_links2), notes_list
 
@@ -1484,10 +1496,11 @@ class _source:
         fflog(f'checking on-account status for cached sources from {source_name}')
         try:
             self.login()
-            # Update account info to get current transfer limits
+            # Refresh the transfer limit — a cached source's no_transfer flag reflects
+            # whatever was left at the time of the original search, which may be stale
+            # by the time this (quick re-open) check runs.
             self._fetch_remaining_limit()
             library_cache, library_links = self.files_on_user_account()[:2]
-            cached_links = set()
             for s in sources:
                 urls = [s.url]
                 filenames = [s.get('filename')]
@@ -1502,7 +1515,11 @@ class _source:
                     })
                     if match_quality and match_quality not in s.hosting:
                         s.hosting += match_quality
-                    cached_links.add(link)
+
+                if const.sources.premium.no_transfer and self.remaining_limit_mb >= 0:
+                    size_mb = int(source_utils.convert_size_to_bytes(s.get('size', '')) / (1024 * 1024))
+                    if size_mb > 0:
+                        s.update({'no_transfer': size_mb > self.remaining_limit_mb})
         except Exception:
             fflog_exc(f'Failed to check/add on-account status for cached {source_name} sources')
 
@@ -1564,7 +1581,7 @@ class _source:
             fflog('login: no credentials')
             control.infoDialog('Brak danych logowania! - sprawdź ustawienia', f'{self.PROVIDER}', 'ERROR')
 
-    def _fetch_remaining_limit(self, force: bool = False) -> None:
+    def _fetch_remaining_limit(self) -> None:
         try:
             limit_info_html = self.web.get_account_info()
             limit_info_div = client.parseDOM(limit_info_html, 'div', attrs={'class': 'textPremium'})
@@ -1595,8 +1612,16 @@ class Xt7(_source):
     URL: ClassVar[str] = 'https://www.xt7.pl'
 
 
+# ─── Gb7 ─────────────────────────────────────────────────────────────────────────
+
+class Gb7(_source):
+    """Scraper for gb7."""
+    PROVIDER: ClassVar[str] = 'gb7'
+    URL: ClassVar[str] = 'https://www.gb7.pl'
+
+
 def register(sources: List[SourceModule], group: str) -> None:
     """Register all scrapers."""
     from lib.sources import SourceModule, SourceTitleAlias
-    for src in (Tb7, Xt7):
+    for src in (Tb7, Xt7, Gb7):
         sources.append(SourceModule(name=src.PROVIDER, provider=src(), group=group))

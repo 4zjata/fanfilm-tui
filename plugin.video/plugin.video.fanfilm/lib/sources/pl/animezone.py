@@ -345,6 +345,21 @@ class source:
             links = client.parseDOM(results, 'a', ret='href')
             names = client.parseDOM(results, 'a')
 
+            # animezone's search reliably returns zero hits for long (3+ word) exact-phrase
+            # queries even when the title exists on the site (its own search seems to only
+            # match a short prefix of the title) — retry with just the first two words, which
+            # empirically does find it. Downstream matching still compares full titles, so a
+            # broader/shorter query is safe, just less targeted.
+            if not links and normalized.count(' ') >= 2:
+                short_query = ' '.join(normalized.split(' ')[:2])
+                short_url = self.search_link % quote_plus(short_query)
+                fflog(f'no hits for {normalized!r}, retrying shortened query: {short_query!r}')
+                response = self.session.get(short_url, headers=self._get_headers())
+                if response:
+                    results = client.parseDOM(response.text, 'div', attrs={'class': 'description pull-right'})
+                    links = client.parseDOM(results, 'a', ret='href')
+                    names = client.parseDOM(results, 'a')
+
             fflog(f'search: {len(links)} results')
             for idx, (link, name) in enumerate(zip(links, names)):
                 clean_name = re.sub(r'<[^>]+>', '', name).strip()

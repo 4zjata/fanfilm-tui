@@ -314,22 +314,11 @@ class source:  # noqa: N801
                 fflog(f'resolving forced DRM for video_id: {video_id}, quality: {requested_quality}')
 
             try:
-                import resolveurl
-            except ImportError:
-                resolveurl = None
-
-            try:
                 response = self._make_authenticated_request(
                     'GET', f'{BASE_LINK}/video/{video_id}', headers=self.headers)
                 query = response.json()
             except Exception:
                 fflog_exc()
-                if resolveurl:
-                    fflog("CDA resolve API failed, falling back to resolveurl")
-                    cda_web_url = f"https://ebd.cda.pl/647x500/{video_id}"
-                    resolved = resolveurl.resolve(cda_web_url)
-                    if resolved:
-                        return resolved
                 raise ValueError(f'Failed to fetch video info for {video_id}')
 
             if not query.get('error'):
@@ -359,12 +348,6 @@ class source:  # noqa: N801
                     raise ValueError(f'No video data found for video_id: {video_id}')
             else:
                 fflog(f"error fetching video info for {video_id}: {query.get('error')}")
-                if resolveurl:
-                    fflog("CDA resolve API error, falling back to resolveurl")
-                    cda_web_url = f"https://ebd.cda.pl/647x500/{video_id}"
-                    resolved = resolveurl.resolve(cda_web_url)
-                    if resolved:
-                        return resolved
                 raise ValueError(f"Error fetching video info for {video_id}: {query.get('error')}")
         elif len(url_parts) > 1:  # Existing format: DRMFF|{cache_key}
             cache_key = url_parts[0]

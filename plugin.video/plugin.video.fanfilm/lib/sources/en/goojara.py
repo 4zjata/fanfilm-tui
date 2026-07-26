@@ -35,7 +35,7 @@ from lib.sources import single_call
 from lib.ff import cleantitle
 from lib.ff.item import FFItem
 from lib.ff.source_utils import FF_UA
-from lib.ff.resolve_utils import resolve_vsembed
+from lib.ff.resolve_utils import resolve_vsembed  # fork: resolvers live in lib.ff.resolve_utils, not lib.resolvers
 from lib.ff.log_utils import fflog, fflog_exc
 
 
@@ -324,6 +324,8 @@ class source:
                 span_m = re.search(r'<span[^>]*>([^<]+)</span>', raw_label, re.IGNORECASE)
                 info = span_m.group(1).strip() if span_m else label
 
+                if host_name == 'vidsrc':
+                    continue
                 sources.append({
                     'source': host_name,
                     'url': go_url,

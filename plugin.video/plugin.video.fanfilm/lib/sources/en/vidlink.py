@@ -286,8 +286,30 @@ class source:
             stream_data = resp_json.get('stream', {})
             playlist_url = stream_data.get('playlist', '')
             write_log(f"[VIDLINK] resolve() extracted playlist_url={playlist_url!r}\n")
+
+            # New vidlink API (2026): stream.type == 'file' with direct mp4 `qualities`
+            # instead of an HLS `playlist`. The old code only looked for `playlist`, so
+            # every resolve returned None. Pick the highest quality and return the direct
+            # mp4 with the headers the CDN wants.
             if not playlist_url:
-                fflog('vidlink API response missing playlist URL')
+                qualities = stream_data.get('qualities') or {}
+                if qualities:
+                    import re as _re
+                    from urllib.parse import quote_plus as _qp
+
+                    def _qnum(k):
+                        digits = _re.sub(r'\D', '', str(k))
+                        return int(digits) if digits else 0
+
+                    best_key = max(qualities.keys(), key=_qnum)
+                    file_url = (qualities.get(best_key) or {}).get('url')
+                    write_log(f"[VIDLINK] resolve() file format best={best_key!r} url={str(file_url)[:80]!r}\n")
+                    if file_url:
+                        resolved_url = (f"{file_url}|User-Agent={_qp(ua)}"
+                                        f"&Referer={_qp('https://vidlink.pro/')}")
+                        fflog(f'vidlink resolved direct mp4: {best_key}p')
+                        return resolved_url
+                fflog('vidlink API response missing playlist/qualities URL')
                 return None
 
             # Extract custom headers

@@ -747,6 +747,57 @@ def probe_m3u8_quality(url: str, headers: dict[str, str] | None = None,
         return None
 
 
+# ── wrzucaj shared source parser (used by wrzucaj provider, ekino scraper, resolver) ──
+
+_WRZUCAJ_SOURCE_RE = re.compile(
+    r'<source\s[^>]*src="([^"]+)"[^>]*size="(\d+)"[^>]*label="([^"]+)"',
+    re.DOTALL | re.IGNORECASE,
+)
+
+
+def parse_wrzucaj_sources(html: str) -> list[dict[str, Any]]:
+    """Parse wrzucaj ``<source src=.. size=.. label=..>`` tags from page HTML.
+
+    The single shared parser behind every wrzucaj path — the standalone source,
+    the ekino scraper and the wrzucaj resolver funnel through here so quality is
+    read identically everywhere. Returns ``[{'url', 'height', 'quality', 'label'}]``
+    in document order (``url`` is the bare CDN ``.mp4`` link, no headers).
+    """
+    variants: list[dict[str, Any]] = []
+    for cdn_url, size, label in _WRZUCAJ_SOURCE_RE.findall(html or ''):
+        height = int(size) if size.isdigit() else 0
+        variants.append({
+            'url': cdn_url.replace('&amp;', '&'),
+            'height': height,
+            'quality': quality_from_resolution(height=height),
+            'label': label,
+        })
+    return variants
+
+
+def wrzucaj_embed_sources(embed_url: str, ua: str | None = None,
+                          timeout: float = 15.0) -> list[dict[str, Any]]:
+    """Fetch a public ``wrzucaj.pl/embed/<id>/v`` page → its CDN ``<source>`` variants.
+
+    Thin fetch wrapper around `parse_wrzucaj_sources`, best-first sorted. Empty
+    list when the page is gone or carries no ``<source>``.
+    """
+    embed_url = (embed_url or '').split('$$')[0]
+    if not embed_url:
+        return []
+    if '/embed/' in embed_url and not embed_url.rstrip('/').endswith('/v'):
+        embed_url = embed_url.rstrip('/') + '/v'
+    headers = {'User-Agent': ua or FF_UA, 'Referer': 'https://wrzucaj.pl/'}
+    try:
+        resp = requests.get(embed_url, headers=headers, timeout=timeout)
+        html = resp.text if resp else ''
+    except Exception:
+        return []
+    variants = parse_wrzucaj_sources(html)
+    variants.sort(key=lambda variant: variant['height'], reverse=True)
+    return variants
+
+
 def convert_size(size_bytes: int | None) -> str:
     import math
 

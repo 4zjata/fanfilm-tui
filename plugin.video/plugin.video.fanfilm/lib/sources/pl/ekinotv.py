@@ -50,8 +50,7 @@ class _source:
     CONNECTION_INTERVAL: ClassVar[float] = 2.1
 
     def __init__(self):
-        stored_host = settings.getString('ekino.domain').strip()
-        self.base_link = f'https://{stored_host}' if stored_host else const.sources.ekinotv.domain
+        self.base_link = const.sources.ekinotv.domain
         self.search_link = '/search/qf/?q=%s'
         self.resolve_link = '/watch/f/%s/%s'
 
@@ -90,12 +89,11 @@ class _source:
             return link
 
         try:
-            cookies = self._get_free_cookies()
-            ua = self._get_free_ua()
+            ua = source_utils.DEFAULT_UA
 
             url = urlparse.urljoin(self.base_link, url)
             # fflog(f'{url=}')
-            resp = requests.get(url, headers={'Cookie': cookies, 'User-Agent': ua})
+            resp = requests.get(url, headers={'User-Agent': ua})
             if resp:
                 page_html = resp.text
             else:
@@ -156,11 +154,10 @@ class _source:
                 # fflog(f'{url=}')
 
                 if not self.api_key:
-                    cookies = self._get_free_cookies()
-                    ua = self._get_free_ua()
+                    ua = source_utils.DEFAULT_UA
 
                     resp = requests.get(urlparse.urljoin(self.base_link, url),
-                                        headers={'Cookie': cookies, 'User-Agent': ua})
+                                        headers={'User-Agent': ua})
                     if resp:
                         resp = resp.text
                     else:
@@ -207,8 +204,8 @@ class _source:
                             data = client.parseDOM(row, 'a')[0]
                             host = data.splitlines()[0].strip()
 
-                            if host.lower() == 'upzone':  # odrzucenie serwera UPZONE
-                                pass
+                            if host.lower() == 'upzone':
+                                continue
 
                             ident = client.parseDOM(row, 'a', ret='href')[0]
                             ident = ident[1:]
@@ -231,6 +228,12 @@ class _source:
                                 filename = re.sub(rf"[.([_-]?\b(pl|napisy|dubbing|lektor)\b[.)\]_]?",
                                                   '', filename, flags=re.I)
                                 filename = re.sub(r' {2,}', ' ', filename).strip()
+
+                                if host.lower() == 'wrzucaj':
+                                    sampled = self._sample_wrzucaj(link, lang, info, filename)
+                                    if sampled:
+                                        sources.extend(sampled)
+                                        continue
 
                                 sources.append({'source': host,
                                                 'quality': quality,
@@ -307,6 +310,9 @@ class _source:
     def resolve(self, url: str) -> Optional[str]:
         if self.api_key:
             return self._resolve_api_url(url)
+        if url.startswith('http'):
+            # already-resolved direct stream (e.g. a wrzucaj CDN link sampled in sources())
+            return url
         try:
             parts = url.split("'")
             host, video_id = parts[1], parts[3]
@@ -327,9 +333,8 @@ class _source:
                 watch_url = urlparse.urljoin(self.base_link, self.resolve_link) % (host, video_id)
                 fflog(f'ekinotv: resolve: mode /watch/f/ {watch_url}')
 
-            cookies = self._get_free_cookies()
-            ua = self._get_free_ua()
-            resp = requests.get(watch_url, allow_redirects=False, headers={'Cookie': cookies + '; prch=true', 'User-Agent': ua})
+            ua = source_utils.DEFAULT_UA
+            resp = requests.get(watch_url, allow_redirects=False, headers={'User-Agent': ua})
             if not resp:
                 fflog('ekinotv: resolve: no response from server')
                 return None
@@ -463,13 +468,6 @@ class _source:
         titles_like_link = titles_like_link.replace('⁄', '')
         titles_like_link = titles_like_link.replace('-', '')  # more universal (especially for fractions)
 
-        cookies: str = ''
-        if not self.api_key:
-            try:
-                cookies = client.request(self.base_link, output='cookie')
-            except Exception:
-                fflog_exc()
-
         search_titles: List[str] = [cleantitle.normalize(cleantitle.getsearch(search_string))]
         # fflog(f'{search_titles=}')
 
@@ -511,7 +509,7 @@ class _source:
                         search_link = urlparse.urljoin(self.base_link, self.search_link) % title_query
                         # fflog(f'{search_link=}')
 
-                        resp = requests.get(search_link, headers={'Cookie': cookies}, )  # request to server
+                        resp = requests.get(search_link)  # request to server
                         if resp:
                             resp = resp.text
                         else:
@@ -651,20 +649,37 @@ class _source:
             return None
         return data
 
-    def _get_free_cookies(self) -> str:
-        phpsessid = settings.getString('ekino.phpsessid').strip()
-        auth = settings.getString('ekino.cookies_auth').strip()
-        if phpsessid and auth:
-            fflog('ekinotv: using auth cookies (PHPSESSID + o_autenticate)')
-            return f'PHPSESSID={phpsessid}; o_autenticate={auth}'
-        if auth:
-            fflog('ekinotv: using auth cookies (o_autenticate only)')
-            return f'o_autenticate={auth}'
-        fflog('ekinotv: no auth cookies, using anonymous session')
-        return client.request(self.base_link, output='cookie') or ''
+    def _sample_wrzucaj(self, showplayer_link: str, lang: str, info: str, filename: str) -> List[Dict]:
+        """Resolve an ekino wrzucaj player to its public embed and sample real
+        qualities from the ``<source>`` tags, the same way ``WrzucajVideo`` does.
 
-    def _get_free_ua(self) -> str:
-        return settings.getString('ekino.user_agent').strip() or source_utils.DEFAULT_UA
+        Returns ready source dicts (direct CDN links with real quality), or an
+        empty list to fall back to the lazy ShowPlayer source.
+        """
+        try:
+            embed = self.resolve(showplayer_link)
+            if not embed or 'wrzucaj.pl/embed' not in embed:
+                return []
+            ua = source_utils.DEFAULT_UA
+            variants = source_utils.wrzucaj_embed_sources(embed, ua=ua)
+            if not variants:
+                return []
+            headers = {'User-Agent': ua, 'Referer': 'https://wrzucaj.pl/'}
+            sources = [{'source': 'wrzucaj',
+                        'quality': variant['quality'],
+                        'language': lang,
+                        'url': variant['url'] + source_utils.append_headers(headers),
+                        'info': info,
+                        'direct': True,
+                        'debridonly': False,
+                        'filename': filename,
+                        'premium': False,
+                        } for variant in variants]
+            fflog(f'ekinotv: wrzucaj sampled {len(sources)} quality variant(s)')
+            return sources
+        except Exception:
+            fflog_exc()
+            return []
 
     def _find_m3u8(self, text: str) -> Optional[str]:
         found = re.findall(r'https?://[^\s"\'<>]+\.m3u8[^\s"\'<>]*', text)

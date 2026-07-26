@@ -8,18 +8,23 @@ Dystrybuowane na licencji MIT <https://mit-license.org>
 
 from __future__ import annotations
 
-import time
 import re
-from typing import TYPE_CHECKING, Any, Dict, List, Optional, ClassVar
+from typing import TYPE_CHECKING, List, Optional, ClassVar
 
 from lib.ff import requests
-from lib.ff import control, cache, cleantitle
+from lib.ff import cleantitle
 from lib.ff.item import FFItem
 from lib.ff.source_utils import DEFAULT_UA, ShowData, ShowDataDict, show_data_asdict
 from lib.ff.log_utils import fflog, fflog_exc
 
 if TYPE_CHECKING:
     from lib.sources import SourceItem, SourceTitleAlias
+
+
+_MEILI_BASE = 'https://api.bajeczki24.pl/radar/v1'
+_MEILI_KEY = '118b6cd0fd246c02d4fe6465a1e5c16d7ce09fb67935180da44a060db68855c2'
+_IDX_MOVIES = 'movies-v2'
+_IDX_SHOWS = 'tv-shows-v2'
 
 
 # ─── source ──────────────────────────────────────────────────────────────────────
@@ -36,14 +41,19 @@ class source:
             'Referer': self.base_link,
             'User-Agent': DEFAULT_UA,
             'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-            'Accept-Language': 'pl,en-US;q=0.7,en;q=0.3'
+            'Accept-Language': 'pl,en-US;q=0.7,en;q=0.3',
+        }
+        self.api_headers = {
+            'Authorization': f'Bearer {_MEILI_KEY}',
+            'Content-Type': 'application/json',
+            'User-Agent': DEFAULT_UA,
         }
         self.session = requests.Session()
 
     # ── public api ─────────────────────────────────────────────────────────
 
     def movie(self, imdb: str, title: str, localtitle: str, aliases: list[SourceTitleAlias], year: str) -> Optional[str]:
-        return self._search_movie(title, localtitle, year, 'movie', aliases)
+        return self._search_movie(title, localtitle, year)
 
     def tvshow(self, imdb: str, tvdb: str, tvshowtitle: str, localtvshowtitle: str, aliases: list[SourceTitleAlias], year: str) -> ShowDataDict:
         return show_data_asdict(ShowData(tvshowtitle, localtvshowtitle, aliases, int(year)))
@@ -68,23 +78,19 @@ class source:
                 return []
 
             frame = match_frame.group(1)
-            # Extract short host name
             host_match = re.search(r'https?://(?:www\.)?([^./]+)', frame)
             host_name = host_match.group(1) if host_match else frame
 
-            source = {
+            return [{
                 'source': host_name,
                 'quality': '1080p',
                 'language': 'pl',
                 'url': frame,
                 'info': '',
-                'filename': url,  # DEBUG
                 'direct': False,
                 'debridonly': False,
-                'premium': False
-            }
-            fflog(f'sources: 1')
-            return [source]
+                'premium': False,
+            }]
         except Exception:
             fflog_exc()
             return []
@@ -94,130 +100,73 @@ class source:
 
     # ── helpers ────────────────────────────────────────────────────────────
 
-    def _match_item(self, item: str, search_title_clean: str, year: Optional[str] = None, episode: Optional[str] = None) -> Optional[str]:
-        item_match = re.search(r'<title>(.*?)</title>.*?<link>(.*?)</link>', item, flags=re.DOTALL)
-        if not item_match:
-            return None
+    def _search_api(self, query: str, index: str) -> list:
+        try:
+            resp = self.session.post(
+                f'{_MEILI_BASE}/indexes/{index}/search',
+                headers=self.api_headers,
+                json={'q': query, 'limit': 10},
+                timeout=15,
+                verify=False,
+            )
+            if resp.status_code != 200:
+                return []
+            return resp.json().get('hits', [])
+        except Exception:
+            fflog_exc()
+            return []
 
-        full_title_str = item_match.group(1).strip()
-        item_link = item_match.group(2).strip()
-
-        title_parts_match = re.match(r'(.+?)(?:\s+\((\d{4})\))?(?:\s*-\s*(S\d+E\d+))?$', full_title_str)
-        if not title_parts_match:
-            rss_title = full_title_str
-            item_year = None
-            item_episode = None
-        else:
-            rss_title = title_parts_match.group(1).strip()
-            item_year_str = title_parts_match.group(2)
-            item_year = int(item_year_str) if item_year_str else None
-            item_episode = title_parts_match.group(3)
-
-        item_title_clean = cleantitle.get(rss_title)
-
-        if year and item_year and item_year != int(year):
-            return None
-        if search_title_clean != item_title_clean:
-            return None
-        if episode and item_episode != episode:
-            return None
-
-        return item_link
-
-    def _search_items(self, title: str, year: Optional[str] = None, episode: Optional[str] = None, type_: str = 'movie') -> Optional[str]:
-        html = self._get_cached_rss()
-        if not html:
-            return None
-
-        items = re.findall(r'<item>(.*?)</item>', html, flags=re.DOTALL)
-        fflog(f'search: {len(items)} results')
-        search_title_clean = cleantitle.get(title)
-
-        for item in items:
-            link = self._match_item(item, search_title_clean, year, episode)
-            if not link:
+    def _find_hit(self, query: str, index: str, search_title_clean: str, year: Optional[str] = None) -> Optional[dict]:
+        hits = self._search_api(query, index)
+        fflog(f'search {index!r} q={query!r}: {len(hits)} hits')
+        year_int = int(year) if year else None
+        for hit in hits:
+            hit_clean = cleantitle.get(hit.get('title', ''))
+            if hit_clean != search_title_clean:
                 continue
-
-            if type_ == 'movie' and '/filmy/' not in link:
+            if year_int and hit.get('releaseYear') and hit['releaseYear'] != year_int:
                 continue
-
-            return link
-
+            return hit
         return None
 
-    def _search_movie(self, title: str, localtitle: str, year: str, type_: str, aliases: list[SourceTitleAlias] | None = None) -> Optional[str]:
+    def _search_movie(self, title: str, localtitle: str, year: str) -> Optional[str]:
         try:
-            if not title:
-                return None
-            # Priority: local (Polish) title
             if localtitle:
-                url = self._search_items(localtitle, year, type_='movie')
-                if url:
-                    return url
-            # Fallback: English title
-            if title.lower() != (localtitle or '').lower():
-                return self._search_items(title, year, type_='movie')
+                hit = self._find_hit(localtitle, _IDX_MOVIES, cleantitle.get(localtitle), year)
+                if hit:
+                    return self.base_link + hit['path']
+            if title and title.lower() != (localtitle or '').lower():
+                hit = self._find_hit(title, _IDX_MOVIES, cleantitle.get(title), year)
+                if hit:
+                    return self.base_link + hit['path']
             return None
         except Exception:
             fflog_exc()
             return None
 
-    def _find_episode(self, en_title: str, localtitle: str, year: str, season: str, episode: str) -> Optional[str]:
+    def _find_episode(self, en_title: str, localtitle: str, year: int, season: str, episode: str) -> Optional[str]:
         fflog(f'searching episode: localtitle={localtitle!r} en={en_title!r} year={year} S{int(season):02d}E{int(episode):02d}')
         try:
-            se_pattern = f'S{int(season):02d}E{int(episode):02d}'
-            # Priority: local (Polish) title
+            show_path = None
+            year_str = str(year) if year else None
+
             if localtitle:
-                url = self._search_items(localtitle, year, episode=se_pattern, type_='episode')
-                if url:
-                    return url
-            # Fallback: English title
-            if en_title.lower() != (localtitle or '').lower():
-                return self._search_items(en_title, year, episode=se_pattern, type_='episode')
-            fflog(f'no match: localtitle={localtitle!r} en={en_title!r} {se_pattern}')
-            return None
+                hit = self._find_hit(localtitle, _IDX_SHOWS, cleantitle.get(localtitle), year_str)
+                if hit:
+                    show_path = hit['path']
+
+            if not show_path and en_title and en_title.lower() != (localtitle or '').lower():
+                hit = self._find_hit(en_title, _IDX_SHOWS, cleantitle.get(en_title), year_str)
+                if hit:
+                    show_path = hit['path']
+
+            if not show_path:
+                fflog(f'show not found: {localtitle!r} / {en_title!r}')
+                return None
+
+            episode_url = f'{self.base_link}{show_path}{int(season)}/{int(episode)}/'
+            fflog(f'episode url: {episode_url}')
+            return episode_url
         except Exception:
             fflog_exc()
             return None
-
-    def _get_cached_rss(self) -> Optional[str]:
-        """
-        Fetch RSS using ETag (If-None-Match).
-        No hard time-based expiry — freshness is managed server-side (Cloudflare).
-        """
-        try:
-            cache_key_rss = 'bajeczki24_rss'
-            cache_key_etag = 'bajeczki24_rss_etag'
-
-            row = cache.cache_get(cache_key_rss, control.providercacheFile)
-            cached_rss = row['value'] if row else None
-
-            row_etag = cache.cache_get(cache_key_etag, control.providercacheFile)
-            cached_etag = row_etag['value'] if row_etag else None
-
-            headers = dict(self.headers)
-            if cached_etag:
-                headers['If-None-Match'] = cached_etag
-
-            rss_url = f'{self.base_link}/rss.xml'
-            r = self.session.get(rss_url, headers=headers, timeout=30, verify=False)
-
-            if r.status_code == 304:
-                return cached_rss
-
-            if r.status_code != 200:
-                return cached_rss if cached_rss else None
-
-            html = r.text
-            etag = r.headers.get('ETag')
-
-            cache.cache_insert(cache_key_rss, html, control.providercacheFile)
-            if etag:
-                cache.cache_insert(cache_key_etag, etag, control.providercacheFile)
-
-            return html
-
-        except Exception:
-            fflog_exc()
-            cached_rss = cache.cache_value('bajeczki24_rss', control.providercacheFile)
-            return cached_rss if cached_rss else None

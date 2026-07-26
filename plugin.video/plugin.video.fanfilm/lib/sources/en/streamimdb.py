@@ -6,8 +6,8 @@ Copyright (C) 2026 :)
 Dystrybuowane na licencji MIT <https://mit-license.org>
 
 Flow:
-  streamimdb.ru/embed/movie/{imdb} → iframe → brightpathsignals.com
-  brightpathsignals.com embed page contains CONFIG with streamDataApiUrl.
+  streamimdb.ru/embed/movie/{imdb} → <iframe id="pf"> → dynamicznie wyciągany host
+  Embed page zawiera CONFIG.streamDataApiUrl (= streamdata.vaplayer.ru/api.php).
   Call streamdata.vaplayer.ru/api.php?imdb=X&type=movie → returns stream_urls (HLS m3u8).
   Resolution done entirely in sources() → returned as direct ISA URLs.
 """
@@ -20,6 +20,8 @@ from urllib.parse import parse_qs, urlencode
 if TYPE_CHECKING:
     from lib.sources import SourceItem, SourceTitleAlias
 
+import re
+
 from lib.ff import requests
 from lib.ff.item import FFItem
 from lib.ff.source_utils import FF_UA, probe_m3u8_quality
@@ -30,8 +32,8 @@ from lib.ff.log_utils import fflog, fflog_exc
 # ─── constants ────────────────────────────────────────────────────────────────────
 
 _BASE = 'https://streamimdb.ru'
-_BP_BASE = 'https://brightpathsignals.com'
 _STREAMDATA_API = 'https://streamdata.vaplayer.ru/api.php'
+_RE_IFRAME = re.compile(r'<iframe[^>]+id="pf"[^>]+src="([^"]+)"', re.IGNORECASE)
 
 
 # ─── source ──────────────────────────────────────────────────────────────────────
@@ -81,15 +83,25 @@ class source:
             episode = data.get('episode', '')
 
             if is_tv:
-                bp_url = f'{_BP_BASE}/embed/tv?imdb={imdb}&season={season}&episode={episode}'
                 stream_ref = f'{_BASE}/embed/tv?imdb={imdb}&season={season}&episode={episode}'
             else:
-                bp_url = f'{_BP_BASE}/embed/movie/{imdb}'
                 stream_ref = f'{_BASE}/embed/movie/{imdb}'
 
             sess = requests.Session()
             sess.headers.update({'User-Agent': FF_UA, 'Referer': stream_ref})
-            bp_resp = sess.get(bp_url, timeout=15)
+
+            si_resp = sess.get(stream_ref, timeout=15)
+            if not si_resp.ok:
+                return result
+
+            iframe_match = _RE_IFRAME.search(si_resp.text)
+            if not iframe_match:
+                fflog(f'streamimdb: iframe src not found in {stream_ref}')
+                return result
+            bp_url = iframe_match.group(1)
+            fflog(f'streamimdb: iframe host = {bp_url.split("/")[2]}')
+
+            bp_resp = sess.get(bp_url, headers={'Referer': stream_ref}, timeout=15)
             if not bp_resp.ok:
                 return result
 

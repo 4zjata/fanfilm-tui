@@ -25,11 +25,11 @@ import json
 import re
 import threading
 from typing import TYPE_CHECKING, ClassVar, Dict, List, Optional
-from urllib.parse import parse_qs, unquote, urlencode
+from urllib.parse import parse_qs, urlencode
 
 from lib.ff import requests
 from lib.ff.log_utils import fflog, fflog_exc
-from lib.ff.resolve_utils import resolve_rcp, resolve_swish, build_isa_url
+from lib.ff.resolve_utils import build_isa_url, resolve_swish  # fork: resolvers consolidated in lib.ff.resolve_utils
 from lib.ff.source_utils import FF_UA, append_headers, get_quality, probe_m3u8_quality
 
 if TYPE_CHECKING:
@@ -42,8 +42,6 @@ _MOVIE_URL = _BASE + '/embed/{imdb}'
 _TV_URL = _BASE + '/embedtv/{imdb}&s={season}&e={episode}'
 _XPASS_MOVIE = 'https://play.xpass.top/e/movie/{imdb}'
 _XPASS_TV = 'https://play.xpass.top/e/tv/{imdb}/{season}/{episode}'
-_VSRC_MOVIE = 'https://vidsrc-embed.ru/embed/movie/{imdb}'
-_VSRC_TV = 'https://vidsrc-embed.ru/embed/tv/{imdb}?season={season}&episode={episode}'
 
 _DOMAINS: List[str] = ['2embed.cc', 'streamsrcs.2embed.cc']
 
@@ -122,10 +120,6 @@ class source:  # noqa: N801
 
         threads.append(threading.Thread(
             target=self._do_xps,
-            args=(imdb, is_tv, season, episode, out, lock),
-            daemon=True))
-        threads.append(threading.Thread(
-            target=self._do_vsrc,
             args=(imdb, is_tv, season, episode, out, lock),
             daemon=True))
 
@@ -274,59 +268,6 @@ class source:  # noqa: N801
             pass
         return None
 
-    def _do_vsrc(self, imdb: str, is_tv: bool, season: str, episode: str,
-                 out: List[dict], lock: threading.Lock) -> None:
-        try:
-            if is_tv:
-                page_url = _VSRC_TV.format(imdb=imdb, season=season, episode=episode)
-            else:
-                page_url = _VSRC_MOVIE.format(imdb=imdb)
-            r = self.session.get(page_url, timeout=15, allow_redirects=True,
-                                 headers={'Referer': 'https://streamsrcs.2embed.cc/'})
-            if not r.ok:
-                return
-            iframe_m = re.search(
-                r'id="player_iframe"\s+src="//cloudnestra\.com/(rcpvip|rcp)/([^"]+)"',
-                r.text,
-            )
-            if not iframe_m:
-                fflog('2embed vsrc: no rcpvip hash in embed page')
-                return
-            entry, rcp_hash = iframe_m.group(1), iframe_m.group(2)
-            resolved = resolve_rcp(rcp_hash, referer=r.url, entry=entry)
-            if not resolved:
-                return
-            quality = self._probe_isa_quality(resolved)
-            if not quality:
-                fflog('vsrc: skip unreachable resolved URL')
-                return
-            with lock:
-                out.append({
-                    'source': 'vsrc',
-                    'quality': quality,
-                    'language': 'en',
-                    'url': resolved,
-                    'direct': True,
-                    'debridonly': False,
-                })
-        except Exception:
-            fflog_exc()
-
-    @staticmethod
-    def _probe_isa_quality(isa_url: str) -> Optional[str]:
-        """Strip the `isa+` prefix and `|headers` suffix to probe the raw m3u8."""
-        try:
-            url = isa_url[4:] if isa_url.startswith('isa+') else isa_url
-            base, _, hdrs_qs = url.partition('|')
-            headers = {}
-            if hdrs_qs:
-                for kv in hdrs_qs.split('&'):
-                    if '=' in kv:
-                        k, v = kv.split('=', 1)
-                        headers[k] = unquote(v)
-            return probe_m3u8_quality(base, headers, on_unknown='1080p')
-        except Exception:
-            fflog_exc()
 
 
 if __name__ == '__main__':

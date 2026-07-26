@@ -14,7 +14,7 @@ from urllib.parse import quote_plus
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING, ClassVar
 
 from lib.ff import requests
-from lib.ff import control, cache
+from lib.ff import control
 from lib.ff.item import FFItem
 from lib.ff.client import parseDOM
 from lib.ff.source_utils import setting_cookie, detect_script, DEFAULT_UA, search_queries_extended
@@ -35,9 +35,14 @@ class source:
     def __init__(self):
         self.base_link = 'https://zaluknij.cc'
         self.search_link = self.base_link + '/wyszukiwarka?phrase='
+        # Popularne User-Agenty botów do testów omijania blokad:
+        # Googlebot: 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
+        # Googlebot-Video: 'Mozilla/5.0 (compatible; Googlebot-Video/1.0; +http://www.google.com/bot.html)'
+        # Bingbot: 'Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)'
+        googlebot_ua = 'Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)'
         self.headers = {
             'Referer': self.base_link + '/',
-            'User-Agent': DEFAULT_UA,
+            'user-agent': googlebot_ua,
             'accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
             'accept-language': 'pl,en-US;q=0.7,en;q=0.3', }
         self.session = requests.Session()
@@ -152,13 +157,10 @@ class source:
         if not url:
             return
 
-        cookies = cache.cache_get('zaluknij_cookies', control.providercacheFile)
-        cookies = cookies.get('value') if cookies else ''
+        cf_cookie = setting_cookie(setting_name='zaluknij.cookies_cf', cookie_name='cf_clearance')
         headers = self.headers.copy()
         headers.update({'Referer': self.base_link})
-        cookiesD = {}
-        if cookies:
-            cookiesD = {x[0].strip(): x[1].strip() for x in [c.split('=') for c in cookies.strip('; ').split(';')]}
+        cookiesD = {'cf_clearance': cf_cookie} if cf_cookie else {}
 
         html = self.session.get(url, headers=headers, cookies=cookiesD, timeout=60, verify=False)
 
@@ -234,7 +236,6 @@ class source:
         cookiesD = {}
         if cookies:
             cookiesD = {'cf_clearance': cookies}
-            cache.cache_insert('zaluknij_cookies', f'cf_clearance={cookies}', control.providercacheFile)
 
         headers = self.headers.copy()
         headers.update({'Referer': self.base_link + '/'})

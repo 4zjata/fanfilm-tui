@@ -7,7 +7,7 @@ Dystrybuowane na licencji MIT <https://mit-license.org>
 """
 
 from __future__ import annotations
-from typing import TYPE_CHECKING, Any, Dict, Optional, Sequence, ClassVar, List, Tuple
+from typing import TYPE_CHECKING, Any, Optional, Sequence, ClassVar, List, Tuple
 from typing_extensions import TypedDict, NotRequired
 import re
 
@@ -194,6 +194,82 @@ class APIClient:
                 return None, msg
 
         return None, 'Unknown error'
+
+
+# ─── _AccountIndex ───────────────────────────────────────────────────────────────
+
+
+class _AccountIndex:
+    """Single source of truth for "is this candidate file already on my account".
+
+    Built once from the account's file list, then queried per-candidate via
+    `match()`. Two ways a candidate can resolve to an account file:
+
+    1. Exact URL match.
+    2. Fallback: (hosting, cleaned filename, filesize_bytes). The search API
+       mints a fresh URL hash per query even for a file already on the
+       account, so URL alone misses it. Hosting is part of the key because
+       the same filename+size is often reposted across multiple hosts
+       (filextras, wrzucaj, katfile, ...) — without it, a file on one host
+       would be wrongly reported as on_account just because an unrelated
+       file with the same name/size sits on a different host.
+
+    Each account file can satisfy at most one match — once matched it's
+    consumed and won't match a second candidate. Files that end up matching
+    nothing (e.g. uploaded by the user under a title the search wouldn't
+    index) are exposed via `remaining()`.
+    """
+
+    def __init__(self, account_files: Sequence[_FileEntry], expected_year: Optional[str] = None) -> None:
+        self._by_url: dict[str, _FileEntry] = {}
+        self._by_fn_size: dict[Tuple[str, str, str], _FileEntry] = {}
+        for account_file in account_files:
+            if expected_year and not self._year_compatible(account_file, expected_year):
+                continue
+            if url := account_file.get('url'):
+                self._by_url[url] = account_file
+            filename = account_file.get('filename_long') or account_file.get('filename') or ''
+            if key := self._key(account_file.get('hosting', ''), filename, account_file.get('filesize_bytes')):
+                self._by_fn_size.setdefault(key, account_file)
+        self._used: set[str] = set()
+
+    @staticmethod
+    def _year_compatible(entry: _FileEntry, expected_year: str) -> bool:
+        # Only drop a file when its filename carries a year that conflicts with
+        # the expected one. TV episode filenames usually have no year at all —
+        # those must still be considered, not silently dropped.
+        filename = entry.get('filename_full') or entry.get('filename') or ''
+        year_match = re.search(r'\b(19\d{2}|20\d{2})\b', filename)
+        return not year_match or year_match[1] == expected_year
+
+    @staticmethod
+    def _key(hosting: str, filename: str, filesize_bytes: Any) -> Optional[Tuple[str, str, str]]:
+        # Account API injects '<br />' tags into filenames, so strip HTML before comparing.
+        hosting = (hosting or '').lower()
+        clean_filename = re.sub(r'<[^>]+>', '', filename or '').lower()
+        size = str(filesize_bytes or '')
+        if hosting and clean_filename and size:
+            return hosting, clean_filename, size
+        return None
+
+    def match(self, *, url: str = '', hosting: str = '', filename: str = '', filesize_bytes: Any = None) -> Optional[_FileEntry]:
+        """Return the account file matching this candidate, or None. Consumes the match."""
+        account_file = self._by_url.get(url) if url else None
+        if account_file is None:
+            if key := self._key(hosting, filename, filesize_bytes):
+                account_file = self._by_fn_size.get(key)
+        if account_file is None:
+            return None
+
+        account_url = account_file.get('url', '')
+        if account_url in self._used:
+            return None  # already consumed by an earlier candidate
+        self._used.add(account_url)
+        return account_file
+
+    def remaining(self) -> List[_FileEntry]:
+        """Account files that never matched any candidate."""
+        return [f for url, f in self._by_url.items() if url not in self._used]
 
 
 # ─── _source ─────────────────────────────────────────────────────────────────────
@@ -411,6 +487,8 @@ class _source:
             if not download_url:
                 raise Exception('Error', 'Could not retrieve download URL')
 
+            self._warm_up_download_url(download_url)
+
             return str(download_url)
 
         except Exception as err:
@@ -424,6 +502,20 @@ class _source:
             return None
 
     # ── helpers ────────────────────────────────────────────────────────────
+
+    def _warm_up_download_url(self, download_url: str) -> None:
+        """Poke a just-added file's CDN link before handing it to Kodi.
+
+        A freshly downloaded file isn't always ready to stream right away —
+        the CDN needs to pull it from origin first. If Kodi's own Stat probe
+        hits an unwarmed link, it hangs for the full curl timeout (~30s)
+        before falling back and playing anyway. Taking that cold-cache hit
+        here (bounded, best-effort) keeps the freeze out of playback.
+        """
+        try:
+            self.req.head(download_url, timeout=5, allow_redirects=True)
+        except Exception:
+            pass
 
     def _prepare_aliases(self, aliases: list[SourceTitleAlias], year: str) -> List[str]:
         return source_utils.prepare_alias_search_list(aliases, year)
@@ -500,7 +592,7 @@ class _source:
 
         return None
 
-    def _fetch_account_files(self, force: bool = False) -> dict[str, _FileEntry]:
+    def _fetch_account_files(self) -> dict[str, _FileEntry]:
         """Fetch files from user account"""
         account_files = self.api.get_user_files()
         account_files_map = {}
@@ -514,42 +606,25 @@ class _source:
     def _combine_search_and_account_results(self, search_results: _SearchResponse, account_files_map: dict[str, _FileEntry]) -> list[_FileEntry]:
         """Combine search results with account files.
 
-        Primary match: URL. Fallback: cleaned filename + filesize_bytes
-        (account API injects '<br />' tags into filenames, so we strip HTML
-        before comparing — catches files added with a different URL hash).
+        All on-account matching is delegated to _AccountIndex — see its
+        docstring for the matching rules. Search results that turn out to be
+        on the account are swapped for the account's own copy (accurate
+        expire date, download_url); account files nothing matched (e.g.
+        uploaded by the user under a title the search wouldn't index) are
+        appended as-is.
         """
+        index = _AccountIndex(account_files_map.values())
         combined_results = []
+        for s_res in search_results.get('search_result') or ():
+            matched = index.match(
+                url=s_res.get('url', ''),
+                hosting=s_res.get('hosting', ''),
+                filename=s_res.get('filename_long') or s_res.get('filename', ''),
+                filesize_bytes=s_res.get('filesize_bytes'),
+            )
+            combined_results.append(matched or s_res)
 
-        # Build (clean_filename, filesize_bytes) index for fuzzy fallback
-        fn_size_index: dict[tuple, str] = {}
-        for url, account_file in account_files_map.items():
-            raw_fn = account_file.get('filename_long') or account_file.get('filename') or ''
-            clean_fn = re.sub(r'<[^>]+>', '', raw_fn).lower()
-            size = str(account_file.get('filesize_bytes') or '')
-            if clean_fn and size:
-                fn_size_index[(clean_fn, size)] = url
-
-        if search_result := search_results.get('search_result'):
-            for s_res in search_result:
-                matched_url = None
-                if s_res['url'] in account_files_map:
-                    matched_url = s_res['url']
-                else:
-                    raw_fn = s_res.get('filename_long') or s_res.get('filename') or ''
-                    clean_fn = re.sub(r'<[^>]+>', '', raw_fn).lower()
-                    size = str(s_res.get('filesize_bytes') or '')
-                    if clean_fn and size:
-                        matched_url = fn_size_index.pop((clean_fn, size), None)
-
-                if matched_url:
-                    combined_results.append(account_files_map.pop(matched_url))
-                else:
-                    combined_results.append(s_res)
-
-        # Add remaining account files not matched to any search result
-        for url in account_files_map:
-            combined_results.append(account_files_map[url])
-
+        combined_results.extend(index.remaining())
         return combined_results
 
     def _filter_results(self, combined_results: list[_FileEntry], season: Optional[str], episode: Optional[str], year: str, premiered: str) -> list[_FileEntry]:
@@ -643,7 +718,6 @@ class _source:
 
             # Check title match
             match_found = source_utils.match_filename_title_parsed(filename, alias_cleans)
-            reason = 'parsed title match' if match_found else ''
 
             # Check franchise match
             franchise_match = False
@@ -653,7 +727,6 @@ class _source:
                         for pat in pat_list:
                             if re.search(pat, filename, re.I):
                                 franchise_match = True
-                                reason = 'franchise match'
                                 break
                         if franchise_match:
                             break
@@ -687,6 +760,31 @@ class _source:
 
         return results
 
+    def _search_titles_with_suffix(
+        self,
+        titles: list[str],
+        suffix: str,
+        season: Optional[str],
+        episode: Optional[str],
+        year: str,
+        premiered: str,
+        account_files_map_base: dict[str, _FileEntry],
+    ) -> list[_FileEntry]:
+        """Search each title + suffix combo, stopping at the first non-empty result set."""
+        results: list[_FileEntry] = []
+        for title_variant in titles:
+            query = f"{cleantitle.normalize(title_variant.replace(':', ''))} {suffix}".strip()
+
+            search_results = self._fetch_search_results(query)
+            if search_results:
+                combined_results = self._combine_search_and_account_results(search_results, account_files_map_base)
+                if combined_results:
+                    filtered = self._filter_results(combined_results, season, episode, year, premiered)
+                    results.extend(filtered)
+            if results:
+                break
+        return results
+
     def _try_fallback_searches(self, title: str, localtitle: str, year: str, season: Optional[str], episode: Optional[str], premiered: str, aliases: list[SourceTitleAlias] | None) -> list[_FileEntry]:
         """Try various fallback search strategies"""
         results = []
@@ -709,7 +807,7 @@ class _source:
         if not season or not episode:
             return results
 
-        # Strategy 3: 3-digit episode number
+        # Strategy 2: 3-digit episode number
         if len(episode) == 1 or (len(episode) == 2 and not episode.startswith('0')):
             if self.debug:
                 fflog('retry: 3-digit episode number')
@@ -723,12 +821,12 @@ class _source:
                 if results:
                     return results
 
-        # Strategy 4: Combined episodes
+        # Strategy 3: Combined episodes
         results = self._search(title, localtitle, year, season, episode, premiered, recurrency=True)
         if results:
             return results
 
-        # Strategy 6: Non-English original name
+        # Strategy 4: Non-English original name
         if aliases:
             originalname = [a for a in aliases if 'originalname' in a]
             originalname = originalname[0]['originalname'] if originalname else ''
@@ -739,7 +837,7 @@ class _source:
                 if results:
                     return results
 
-        # Strategy 7: Year - 1 (for movies only)
+        # Strategy 5: Year - 1 (for movies only)
         if year and not season and not episode:
             fflog(f"retry: year {int(year)-1} (results may be inaccurate)")
             results = self._search(title, localtitle, str(int(year) - 1), season, episode, premiered, recurrency=True)
@@ -764,6 +862,7 @@ class _source:
                 self.get_account_info()
                 account_files_thread.join()
                 account_files_map_base = _account_files
+                self._account_files_map_base = account_files_map_base
 
                 search_titles = self._prepare_search_titles(title, localtitle, aliases, year)
 
@@ -792,15 +891,16 @@ class _source:
                                                       for t in [title, localtitle] if t]
                 search_titles = [t.replace('&', 'and') for t in search_titles]
                 search_titles = list(dict.fromkeys(search_titles))
-                account_files_map_base = self._fetch_account_files()  # cache hit
+                # Reuse the account file list fetched by the top-level (non-recurrent)
+                # call — fallback strategies run within seconds of it, so re-fetching
+                # here would just repeat the same /files/get request for the same data.
+                account_files_map_base = self._account_files_map_base
 
             # Build query components
             year_r = year if not season and not episode else ''
             episode_r = ''
             if season and episode:
-                episode_code = self._build_episode_code(season, episode)
-                episode_r = re.sub(r'(?<=\*).*', '', episode_code)  # Remove after wildcard
-                episode_code = episode_code.replace('*', '')
+                episode_r = self._build_episode_code(season, episode)
 
             results = []
 
@@ -821,7 +921,7 @@ class _source:
                         continue
 
                     combined_results = self._combine_search_and_account_results(
-                        search_results, dict(account_files_map_base))
+                        search_results, account_files_map_base)
 
                     if combined_results:
                         filtered = self._filter_results(combined_results, season, episode, year, premiered)
@@ -846,20 +946,8 @@ class _source:
                 abs_ep_r = f"e{abs_ep:03d}"
 
                 # Step 2: Original titles + absolute episode
-                for search_title in search_titles:
-                    st = search_title.replace(':', '')
-                    st = cleantitle.normalize(st)
-                    query = f"{st} {abs_ep_r}".strip()
-
-                    search_results = self._fetch_search_results(query)
-                    if search_results:
-                        combined_results = self._combine_search_and_account_results(
-                            search_results, dict(account_files_map_base))
-                        if combined_results:
-                            filtered = self._filter_results(combined_results, season, episode, year, premiered)
-                            results.extend(filtered)
-                    if results:
-                        break
+                results.extend(self._search_titles_with_suffix(
+                    search_titles, abs_ep_r, season, episode, year, premiered, account_files_map_base))
 
                 # Build EN alias titles (US country, deduplicated vs search_titles)
                 en_alias_titles = []
@@ -881,35 +969,13 @@ class _source:
 
                 # Step 3: EN alias titles + sXXeYY
                 if not results and en_alias_titles:
-                    for alias_title in en_alias_titles:
-                        at = cleantitle.normalize(alias_title)
-                        query = f"{at} {episode_r}".strip()
-
-                        search_results = self._fetch_search_results(query)
-                        if search_results:
-                            combined_results = self._combine_search_and_account_results(
-                                search_results, dict(account_files_map_base))
-                            if combined_results:
-                                filtered = self._filter_results(combined_results, season, episode, year, premiered)
-                                results.extend(filtered)
-                        if results:
-                            break
+                    results.extend(self._search_titles_with_suffix(
+                        en_alias_titles, episode_r, season, episode, year, premiered, account_files_map_base))
 
                 # Step 4: EN alias titles + absolute episode
                 if not results and en_alias_titles:
-                    for alias_title in en_alias_titles:
-                        at = cleantitle.normalize(alias_title)
-                        query = f"{at} {abs_ep_r}".strip()
-
-                        search_results = self._fetch_search_results(query)
-                        if search_results:
-                            combined_results = self._combine_search_and_account_results(
-                                search_results, dict(account_files_map_base))
-                            if combined_results:
-                                filtered = self._filter_results(combined_results, season, episode, year, premiered)
-                                results.extend(filtered)
-                        if results:
-                            break
+                    results.extend(self._search_titles_with_suffix(
+                        en_alias_titles, abs_ep_r, season, episode, year, premiered, account_files_map_base))
 
             # Try fallback searches if no results and not in recursion
             if not results and not recurrency:
@@ -933,50 +999,34 @@ class _source:
                 fflog('not logged in — skip account check')
                 return
 
-            # Update account info to get current transfer limits
+            # Refresh the transfer limit — a cached source's no_transfer flag reflects
+            # whatever was left at the time of the original search, which may be stale
+            # by the time this (quick re-open) check runs.
             self.get_account_info()
 
             account_files = self.api.get_user_files()
             if not account_files:
                 fflog('no files on account')
-                return
 
-            # Filter account files by year if available
-            filtered_account_files = []
             expected_year = str(ffitem.year) if ffitem.year else None
-
-            for f in account_files:
-                filename_full = f.get('filename_full', '')
-                file_year_match = re.search(r'\b(19\d{2}|20\d{2})\b', filename_full)
-
-                if expected_year:
-                    if file_year_match:
-                        file_year = file_year_match.group(1)
-                        if file_year == expected_year:
-                            filtered_account_files.append(f)
-                else:
-                    filtered_account_files.append(f)
-
-            account_file_urls = {f['url'] for f in filtered_account_files}
-            account_fn_size_index = {}
-            for f in filtered_account_files:
-                raw_fn = f.get('filename_long') or f.get('filename') or ''
-                clean_fn = re.sub(r'<[^>]+>', '', raw_fn).lower()
-                size = str(f.get('filesize_bytes') or '')
-                if clean_fn and size:
-                    account_fn_size_index[(clean_fn, size)] = True
+            index = _AccountIndex(account_files, expected_year=expected_year)
 
             for source_item in sources:
                 if not hasattr(source_item, 'meta'):
                     continue
-                if source_item.url in account_file_urls:
-                    source_item.meta['on_account'] = True
-                    continue
                 meta = source_item.meta or {}
-                clean_fn = re.sub(r'<[^>]+>', '', (meta.get('filename') or '')).lower()
-                size = str(meta.get('filesize_bytes') or '')
-                if clean_fn and size and (clean_fn, size) in account_fn_size_index:
-                    source_item.meta['on_account'] = True
+                if index.match(
+                    url=source_item.url,
+                    hosting=source_item.hosting,
+                    filename=meta.get('filename', ''),
+                    filesize_bytes=meta.get('filesize_bytes'),
+                ):
+                    meta['on_account'] = True
+
+                if const.sources.premium.no_transfer and self.remaining_limit_bytes >= 0:
+                    size_bytes = meta.get('filesize_bytes') or 0
+                    if size_bytes:
+                        meta['no_transfer'] = size_bytes > self.remaining_limit_bytes
 
         except Exception:
             fflog_exc()

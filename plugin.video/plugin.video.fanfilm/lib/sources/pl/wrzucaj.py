@@ -425,10 +425,6 @@ class WrzucajVideo(_WrzucajSource):
     use_premium_color: ClassVar[bool] = True
 
     RE_VIDEO_CARD = re.compile(r'href="(/watch/(\d+)/([^"]+))"')
-    RE_SOURCE_TAG = re.compile(
-        r'<source\s[^>]*src="([^"]+)"[^>]*size="(\d+)"[^>]*label="([^"]+)"',
-        re.DOTALL,
-    )
     _RE_TRACK_TAG: ClassVar = re.compile(r'<track\b[^>]*/?>(?:</track>)?', re.IGNORECASE)
     _RE_TRACK_KIND: ClassVar = re.compile(r'kind=["\'](subtitles|captions)["\']', re.IGNORECASE)
     _RE_TRACK_SRC: ClassVar = re.compile(r'\bsrc=["\']([^"\']+)["\']', re.IGNORECASE)
@@ -605,8 +601,8 @@ class WrzucajVideo(_WrzucajSource):
             fflog_exc()
             return []
 
-        tag_sources = self.RE_SOURCE_TAG.findall(page)
-        if not tag_sources:
+        variants = source_utils.parse_wrzucaj_sources(page)
+        if not variants:
             fflog(f'wrzucaj: no <source> tags for file_id={file_id}')
             return []
 
@@ -623,9 +619,8 @@ class WrzucajVideo(_WrzucajSource):
                 self._subtitle_map[hash_match.group(1)] = sub_urls
 
         results = []
-        for cdn_url, size_str, label in tag_sources:
-            size = int(size_str) if size_str.isdigit() else 0
-            quality = source_utils.quality_from_resolution(height=size)
+        for variant in variants:
+            cdn_url, quality, label = variant['url'], variant['quality'], variant['label']
 
             if quality == '4K':
                 if tier != 'premium':
@@ -639,7 +634,7 @@ class WrzucajVideo(_WrzucajSource):
             audio_info = (audio + ' napisy').strip() if sub_urls and 'napisy' not in audio.lower() else audio
             info = ' | '.join(part for part in (audio_info, 'Premium' if src_premium else '') if part)
             if self.debug:
-                fflog(f'wrzucaj: [{label}] {size}p → {quality} tier={tier} info={info!r}')
+                fflog(f'wrzucaj: [{label}] {variant["height"]}p → {quality} tier={tier} info={info!r}')
             results.append({
                 'source': 'Oglądaj',
                 'url': self._url_with_headers(cdn_url),
@@ -879,17 +874,24 @@ class WrzucajFiles(_WrzucajSource):
                 url_str = str(getattr(src, 'url', '') or src.get('url', ''))
                 if 'wrzucaj.2:dl?' not in url_str:
                     continue
+
                 file_id = self._parse_qs_single(url_str).get('fid', '')
-                if not file_id or file_id not in self._history_cache:
-                    continue
-                src.update({
-                    'on_account': True,
-                    'on_account_link': self._history_cache[file_id],
-                    'on_account_expires': '',
-                })
-                if '&oa=1' not in url_str:
-                    src.update({'url': url_str + '&oa=1'})
-                fflog(f'wrzucaj.2: on_account (cache) fid={file_id}')
+                if file_id and file_id in self._history_cache:
+                    src.update({
+                        'on_account': True,
+                        'on_account_link': self._history_cache[file_id],
+                        'on_account_expires': '',
+                    })
+                    if '&oa=1' not in url_str:
+                        src.update({'url': url_str + '&oa=1'})
+                    fflog(f'wrzucaj.2: on_account (cache) fid={file_id}')
+
+                # Refresh no_transfer against the live limit — the cached value
+                # reflects whatever was left at the time of the original search.
+                if self.remaining_limit_mb >= 0:
+                    size_mb = int(source_utils.convert_size_to_bytes(src.get('size', '')) / (1024 * 1024))
+                    if size_mb > 0:
+                        src.update({'no_transfer': size_mb > self.remaining_limit_mb and not src.get('on_account')})
         except Exception:
             fflog_exc('wrzucaj.2: check_and_add_on_account error')
 

@@ -308,6 +308,7 @@ class source:
                             'direct': True,
                             'debridonly': False,
                             'icon': self.icon,
+                            'premium': True,
                         })
                 except Exception:
                     fflog_exc()

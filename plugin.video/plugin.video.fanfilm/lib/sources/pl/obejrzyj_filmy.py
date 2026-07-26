@@ -15,9 +15,9 @@ import json
 from json import JSONDecodeError
 from base64 import b64encode
 from lib.ff import requests
-from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.source_utils import sources_with_links, setting_cookie, DEFAULT_UA
+from lib.ff.settings import settings
 from lib.sources import Provider
 if TYPE_CHECKING:
     from lib.ff.item import FFItem
@@ -39,7 +39,6 @@ class _source(Provider):
 
     # --- internal ---
     PROVIDER: ClassVar[str]
-    SETTING_PREFIX: ClassVar[str]
     URL: ClassVar[str]
     HAS_TMDB_SUPPORT: ClassVar[bool] = True
 
@@ -66,41 +65,18 @@ class _source(Provider):
         """Return request session."""
         if self._session is None:
             self._session = requests.Session()
-            ua = settings.getString(f"{self.SETTING_PREFIX}.user_agent").strip(' "\'')
-            if not ua:
-                ua = DEFAULT_UA
-            self._session.headers.update({
-                'User-Agent': ua,
-                'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7',
-                'DNT': '1',
-            })
-            cookies_cf = setting_cookie(setting_name=f"{self.SETTING_PREFIX}.cookies_cf", cookie_name="cf_clearance")
-            cookiesD = {'cf_clearance': cookies_cf} if cookies_cf else {}
-            try:
-                self._session.get(self.URL, cookies=cookiesD, timeout=10)
-            except Exception as e:
-                fflog(f"[{self.PROVIDER.upper()}] failed to initialize session on {self.URL}: {e}")
+            self._session.get(self.URL)  # to get session "active" (cookies)
         return self._session
 
     def request(self, url: str) -> JsonData:
         """Site get request."""
-        cookies_cf = setting_cookie(setting_name=f"{self.SETTING_PREFIX}.cookies_cf", cookie_name="cf_clearance")
-        cookiesD = {'cf_clearance': cookies_cf} if cookies_cf else {}
-        try:
-            resp = self.session.get(url, headers={
-                'accept': 'application/json',
-                'referer': self.URL,
-            }, cookies=cookiesD, timeout=10)
-        except Exception as e:
-            fflog(f"[{self.PROVIDER.upper()}] request failed for {url}: {e}")
-            return {}
+        resp = self.session.get(url, headers={
+            'accept': 'application/json',
+            'referer': self.URL,
+        })
         fflog.debug(f'[{self.PROVIDER.upper()}] request: {url} -> {resp.status_code}')
         if resp.status_code == 200:
-            try:
-                return resp.json()
-            except JSONDecodeError as e:
-                fflog(f"[{self.PROVIDER.upper()}] JSON decode error: {e}")
-                return {}
+            return resp.json()
         return {}
 
     def make_id(self, tid: Union[int, str],
@@ -156,20 +132,24 @@ class _source(Provider):
             fflog(f'[{self.PROVIDER.upper()}] show {self.ffitem} not found')
             return None  # show not found
 
-        # get episde details
-        if data := self.request(f'{self.URL}api/v1/titles/{media_id}/seasons/{ref.season}/episodes/{ref.episode}?loader=episodePage'):
-            data = data['episode']
-            if name := data.get('name'):
-                titles.append(name)  # add episode name
+        # get episode details
+        ep_data = self._get_episode_data(media_id, ref.season, ref.episode)
+        if ep_data:
+            if name := ep_data.get('name'):
+                titles.append(name)
             self._found = {
                 'id': media_id,
                 'titles': titles,
-                'videos': [v for v in data['videos'] if v.get('category') == 'full']
+                'videos': [v for v in ep_data['videos'] if v.get('category') == 'full']
             }
-            # return json.dumps(self._found)
             return media_id
         fflog(f'[{self.PROVIDER.upper()}] episode {self.ffitem} / {ref.season} / {ref.episode} not found')
         return None  # episode not found
+
+    def _get_episode_data(self, media_id: str, season: str, episode: str) -> 'JsonData':
+        """Return episode JSON dict or {} if not found."""
+        resp = self.request(f'{self.URL}api/v1/titles/{media_id}/seasons/{season}/episodes/{episode}?loader=episodePage')
+        return resp.get('episode', {})
 
     def sources(self, url: str, hostDict: List[str], hostprDict: List[str], from_cache: bool = False) -> 'List[SourceItem]':
         if not url:
@@ -200,8 +180,9 @@ class _source(Provider):
         except JSONDecodeError:
             fflog(f'[{self.PROVIDER.upper()}] JSON error for query={query!r}')
             return []
-        raw = data.get('results') if isinstance(data, dict) else None
-        if not raw:
+        raw = data.get('results')
+        if raw is None:
+            fflog(f'[{self.PROVIDER.upper()}] search: unexpected response keys={list(data.keys())} for query={query!r}')
             return []
         fflog(f'search: {len(raw)} results')
         if tmdb:
@@ -228,8 +209,7 @@ class _source(Provider):
                     media_id = self.make_id(meta_id, type=mtype, service=meta_service)
                     try:
                         if data := self.request(f'{self.URL}api/v1/titles/{media_id}?loader=titlePage'):
-                            if 'title' in data:
-                                return data['title']
+                            return data['title']
                     except JSONDecodeError:
                         fflog(f'[{self.PROVIDER.upper()}] JSON error for {self.ffitem} id={media_id!r}')
                         break
@@ -244,8 +224,7 @@ class _source(Provider):
                 media_id = media_data['id']
                 try:
                     if data := self.request(f'{self.URL}api/v1/titles/{media_id}?loader=titlePage'):
-                        if 'title' in data:
-                            return data['title']
+                        return data['title']
                 except JSONDecodeError:
                     pass
         # not found
@@ -272,14 +251,20 @@ class _source(Provider):
             if item.get('category') == 'full':
                 name: str = item['name']
                 lower_name = f"{name} {item.get('language_type', '')}".lower()
-                quality: str = item['quality']
+                quality: str = item.get('quality') or '1080p'
                 lang: str = self.video_language(item)
                 src: str = item['src']
+                if not src.startswith(('http://', 'https://')):
+                    match = re.search(r'https?://', src)
+                    if not match:
+                        fflog(f'[{self.PROVIDER.upper()}] id={media_id} invalid src={src!r}, skipping')
+                        continue
+                    src = src[match.start():]
                 info = ' '.join(v for k, v in self.INFO_HIT.items() if (
                     k in lower_name if isinstance(k, str) else k.search(lower_name)) and v)
                 fflog(f'[{self.PROVIDER.upper()}] id={media_id} video={src!r}, {info=}')
                 yield {
-                    'source': self.source_name(item) or '?',
+                    'source': urlparse(src).hostname or self.source_name(item) or '?',
                     'quality': quality.lower() if quality[:3].isdigit() else quality.upper(),  # 1080p.. but 4K, HD...
                     'language': lang,
                     'url': src,
@@ -296,7 +281,6 @@ class _source(Provider):
 class ObejrzyjTo(_source):
     """Scraper for obejrzyj.to."""
     PROVIDER: ClassVar[str] = 'obejrzyjto'
-    SETTING_PREFIX: ClassVar[str] = 'obejrzyj'
     URL: ClassVar[str] = 'https://obejrzyj.to/'
 
     # def source_name(self, item: JsonData) -> str:
@@ -309,9 +293,73 @@ class ObejrzyjTo(_source):
 class FilmyOnlineCc(_source):
     """Scraper for filmyonline.cc."""
     PROVIDER: ClassVar[str] = 'filmyonline'
-    SETTING_PREFIX: ClassVar[str] = 'filmyonline'
     URL: ClassVar[str] = 'https://filmyonline.cc/'
     HAS_TMDB_SUPPORT: ClassVar[bool] = False
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._csrf_token: Optional[str] = None
+
+    @property
+    def session(self) -> requests.Session:
+        """Return request session with cf_clearance cookie and XSRF extracted from home page."""
+        if self._session is None:
+            self._session = requests.Session()
+            ua = settings.getString('filmyonline.user_agent').strip(' "\'') or DEFAULT_UA
+            self._session.headers.update({
+                'User-Agent': ua,
+                'Accept-Language': 'pl-PL,pl;q=0.9,en-US;q=0.8,en;q=0.7',
+            })
+            cf_clearance = setting_cookie(setting_name='filmyonline.cookies_cf', cookie_name='cf_clearance')
+            if cf_clearance:
+                self._session.cookies.set('cf_clearance', cf_clearance, domain='filmyonline.cc')
+            resp = self._session.get(self.URL)
+            if resp.status_code == 200:
+                xsrf = self._session.cookies.get('XSRF-TOKEN')
+                if xsrf:
+                    self._csrf_token = unquote(xsrf)
+                fflog.debug(f'[{self.PROVIDER.upper()}] session OK, CSRF: {"found" if self._csrf_token else "not found"}')
+            else:
+                fflog(f'[{self.PROVIDER.upper()}] home page returned {resp.status_code}')
+        return self._session
+
+    def request(self, url: str) -> JsonData:
+        """Site get request with CSRF token."""
+        session = self.session
+        headers: Dict[str, str] = {
+            'accept': 'application/json',
+            'referer': self.URL,
+        }
+        if self._csrf_token:
+            headers['X-XSRF-TOKEN'] = self._csrf_token
+        resp = session.get(url, headers=headers)
+        fflog.debug(f'[{self.PROVIDER.upper()}] request: {url} -> {resp.status_code}')
+        if resp.status_code == 200:
+            try:
+                return resp.json()
+            except JSONDecodeError:
+                return {}
+        return {}
+
+    def _get_episode_data(self, media_id: str, season: str, episode: str) -> 'JsonData':
+        """Try episode page, season page, then title-level videos as last resort."""
+        resp = self.request(f'{self.URL}api/v1/titles/{media_id}/seasons/{season}/episodes/{episode}?loader=episodePage')
+        if ep_data := resp.get('episode'):
+            return ep_data
+        # Season page fallback
+        season_resp = self.request(f'{self.URL}api/v1/titles/{media_id}/seasons/{season}?loader=seasonPage')
+        episodes: list = season_resp.get('episodes') or season_resp.get('season', {}).get('episodes', [])
+        ep_num = int(episode)
+        for ep_item in episodes:
+            if ep_item.get('episode_number') == ep_num or ep_item.get('number') == ep_num:
+                return ep_item
+        # Title-level videos fallback: site may store episode videos at title level without episode numbering
+        title_resp = self.request(f'{self.URL}api/v1/titles/{media_id}?loader=titlePage')
+        title_videos = title_resp.get('title', {}).get('videos', [])
+        fflog.debug(f'[{self.PROVIDER.upper()}] title-level fallback: {len(title_videos)} video(s)')
+        if title_videos:
+            return {'videos': title_videos}
+        return {}
 
 
 # ─── PremiumsmartEu ──────────────────────────────────────────────────────────────
@@ -319,7 +367,6 @@ class FilmyOnlineCc(_source):
 class PremiumsmartEu(_source):
     """Scraper for premiumsmart.eu."""
     PROVIDER: ClassVar[str] = 'premiumsmart'
-    SETTING_PREFIX: ClassVar[str] = 'premiumsmart'
     URL: ClassVar[str] = 'https://premiumsmart.eu/'
 
     def __init__(self) -> None:
@@ -344,9 +391,7 @@ class PremiumsmartEu(_source):
             })
 
             # Fetch the home page to get cookies and CSRF token
-            cookies_cf = setting_cookie(setting_name=f"{self.SETTING_PREFIX}.cookies_cf", cookie_name="cf_clearance")
-            cookiesD = {'cf_clearance': cookies_cf} if cookies_cf else {}
-            resp = self._session.get(self.URL, cookies=cookiesD)
+            resp = self._session.get(self.URL)
             if resp.status_code == 200:
                 # Extract CSRF token from bootstrapData
                 match = re.search(r'window\.bootstrapData\s*=\s*({.*});', resp.text, re.S)
@@ -391,10 +436,7 @@ class PremiumsmartEu(_source):
             # The token might not be found on the initial page load.
             fflog(f'[{self.PROVIDER.upper()}] no CSRF token after session init: {url}')
 
-        cookies_cf = setting_cookie(setting_name=f"{self.SETTING_PREFIX}.cookies_cf", cookie_name="cf_clearance")
-        cookiesD = {'cf_clearance': cookies_cf} if cookies_cf else {}
-
-        resp = session.get(url, headers=headers, cookies=cookiesD)
+        resp = session.get(url, headers=headers)
         fflog.debug(f'[{self.PROVIDER.upper()}] request: {url} -> {resp.status_code}')
 
         if resp.status_code == 200:

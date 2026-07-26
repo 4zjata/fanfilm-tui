@@ -39,6 +39,15 @@ _HEADERS = {'User-Agent': DEFAULT_UA, 'Accept': 'application/json'}
 _RE_VIDEO = re.compile(r'\.(mkv|mp4|avi|ts|m4v)$', re.IGNORECASE)
 _RE_HOSTER = re.compile(r'🔗\s*([^\n\r(]+)')
 
+# Storage/CDN backendy z losowymi subdomenami → krótka, czytelna nazwa hostera
+_HOST_ALIASES = (
+    ('.r2.dev', 'R2'),
+    ('.workers.dev', 'Workers'),
+    ('.b-cdn.net', 'Bunny'),
+)
+# losowo wyglądająca etykieta subdomeny, np. 'pub-67769310809f40c4ba5a959a9b56152d'
+_RE_RANDOM_LABEL = re.compile(r'[0-9a-f]{12,}', re.IGNORECASE)
+
 # ─── source ──────────────────────────────────────────────────────────────────────
 
 class source:
@@ -180,7 +189,19 @@ class source:
         m = _RE_HOSTER.search(info_line)
         if m:
             return m.group(1).strip().split(' from ')[0].strip()
-        return get_host(url)
+        return source._pretty_host(url)
+
+    @staticmethod
+    def _pretty_host(url: str) -> str:
+        host = get_host(url)
+        for suffix, name in _HOST_ALIASES:
+            if host.endswith(suffix):
+                return name
+        # generyczny fallback: wytnij losowo wyglądającą subdomenę (np. 'pub-<hex>')
+        labels = host.split('.')
+        if len(labels) > 2 and _RE_RANDOM_LABEL.search(labels[0]):
+            host = '.'.join(labels[1:])
+        return host
 
     @staticmethod
     def _stream_to_source(stream: dict, instance: str = None) -> dict | None:
@@ -212,9 +233,8 @@ class source:
         info_text = title or description
         filename_part, _, info_line = info_text.partition('\n')
 
-        # Clean up metadata artifacts early (before filename_part is used)
-        filename_part = re.sub(r'^\[FSL\]\s*', '', filename_part)  # Remove [FSL] at start
-        filename_part = re.sub(r'\[💾\s*[\d\.]+ GB\]\s*', '', filename_part)  # Remove [💾 size GB]
+        filename_part = re.sub(r'\[💾[^\]]*\]\s*', '', filename_part)
+        filename_part = re.sub(r'^\s*(?:\[[^\]]*\]\s*)+', '', filename_part)
 
         # For HDHub: enhance filename parsing from description
         if not title and description:
@@ -258,18 +278,20 @@ class source:
             # Remove trailing pipes and clean up empty lines
             lines = [re.sub(r'[|\s]+$', '', line).strip() for line in lines]
             filename = ' | '.join([line for line in lines if line])
-            # Clean up metadata artifacts from description
-            filename = re.sub(r'^\[FSL\]\s*', '', filename)  # Remove [FSL] at start
-            filename = re.sub(r'\[💾\s*[\d\.]+ GB\]\s*', '', filename)  # Remove [💾 size GB]
+            filename = re.sub(r'\[💾[^\]]*\]\s*', '', filename)
+            filename = re.sub(r'^\s*(?:\[[^\]]*\]\s*)+', '', filename)
             # Fix incomplete brackets (e.g., "[ DDP 2.0" without closing bracket)
             filename = re.sub(r'\[\s+(?!.*\])', '', filename)  # Remove [ that don't have closing ]
             filename = re.sub(r'\s+', ' ', filename)  # Normalize multiple spaces
             filename = filename[:200]
 
-        # Quality from filename/name. Normalize newlines — WebStreamrMBG names use '\n' as
-        # separator (e.g. 'WebStreamrMBG\n🌐 🇺🇸 🇮🇳\n2160p') and get_quality matches tokens
-        # with leading space (' 2160'), so '\n2160p' would never match.
-        quality = get_quality((name or filename).replace('\n', ' '))
+        # Quality from name's last token or full filename. The last token of the name field
+        # is the resolution marker (e.g. "4KHDHub 720p" → "720p", "WebStreamrMBG\n…\n2160p"
+        # → "2160p"). Using the full name would cause "4KHDHub 720p" to match RES_4K via the
+        # "4k" substring in "4khdhub" before reaching "720p".
+        _name_clean = (name or '').replace('\n', ' ').strip()
+        _name_last = _name_clean.split()[-1] if _name_clean else ''
+        quality = get_quality(_name_last or _name_clean or filename or '')
 
         # Filter out low quality sources (360p, 480p, SD) — they don't work reliably
         if quality == 'SD':
