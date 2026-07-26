@@ -55,6 +55,7 @@ class EpisodeScreen(BaseScreen):
         all_text = "[ POBIERZ CAŁĄ SERIĘ ]" if getattr(self.tvshow, 'is_anilist', False) else "[ POBIERZ CAŁY SEZON ]"
         table.add_row(all_text, key="ALL")
         for i, e in enumerate(episodes):
+            e.show_item = self.tvshow
             display_text = e.label if getattr(self.tvshow, 'is_anilist', False) else f"Odcinek {e.episode}: {e.title}"
             table.add_row(display_text, key=str(i))
         table.focus()
@@ -63,6 +64,10 @@ class EpisodeScreen(BaseScreen):
         key = event.row_key.value
         from tui.screens.scraping import ScrapingScreen
         if key == "ALL":
-            self.app.push_screen(ScrapingScreen(self.episodes[0], queue=self.episodes))
+            from tui.trackers import start_season_download
+            start_season_download(self.episodes)
+            self.notify("Rozpoczęto pobieranie sezonu w tle.", severity="info")
+            from tui.screens.downloads import DownloadsScreen
+            self.app.push_screen(DownloadsScreen())
         else:
             self.app.push_screen(ScrapingScreen(self.episodes[int(key)]))

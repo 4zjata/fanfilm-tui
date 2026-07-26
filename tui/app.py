@@ -154,6 +154,8 @@ class FanFilmApp(App):
             None,
             {"id": "menu-search", "label": "\uf002 Szukaj", "action": self.action_goto_search},
             None,
+            {"id": "menu-downloads", "label": "\uf019 Pobierane", "action": self.action_goto_downloads},
+            None,
         ])
         
         if is_anime:

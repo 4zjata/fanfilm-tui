@@ -34,10 +34,12 @@ class DownloadScreen(Screen):
             dname = f"{ffitem.vtag.getTvShowTitle() or ffitem.title} S{ffitem.season:02d}E{ffitem.episode:02d}"
         else:
             dname = ffitem.title
-        dl_tracker.filename = f"{dname} (rozwiązywanie...)"
-        dl_tracker.percent = 5
-        dl_tracker.state = "starting"
-        dl_tracker.speed = "0"
+        dl_tracker.set_state(
+            filename=f"{dname} (rozwiązywanie...)",
+            percent=5,
+            state="starting",
+            speed="0"
+        )
         self.timer = self.set_interval(0.1, self.update_ui)
         self.start_download()
 
@@ -59,7 +61,7 @@ class DownloadScreen(Screen):
                     dname_base = f"{ffitem.vtag.getTvShowTitle() or ffitem.title} S{ffitem.season:02d}E{ffitem.episode:02d}"
                 else:
                     dname_base = ffitem.title
-                dl_tracker.filename = f"{dname_base} (rozwiązywanie {source.provider}...)"
+                dl_tracker.set_state(filename=f"{dname_base} (rozwiązywanie {source.provider}...)")
                 
                 sf = sources()
                 sf.getConstants(ffitem=source.ffitem)
@@ -134,9 +136,18 @@ class DownloadScreen(Screen):
                 dlanguage = chosen_source.get('language', '').upper()
                 dquality = chosen_source.get('quality', '')
                 dinfo2 = chosen_source.get('info2', '')
-                downinfo = f'{daudio_type} | {dlanguage} | {dquality} | {dinfo2}'
+                if settings.getBool('download.downinfo'):
+                    downinfo = f'{daudio_type} | {dlanguage} | {dquality} | {dinfo2}'
+                else:
+                    downinfo = ''
+                is_season_download = len(self.queue) > 1 and ffitem.ref.is_episode
+                try:
+                    from const import const
+                    is_debug_mode = const.debug.enabled or settings.getString("tui.advanced_mode") == "true"
+                except:
+                    is_debug_mode = settings.getString("tui.advanced_mode") == "true"
 
-                download(dname, year, image, downinfo, resolved)
+                download(dname, year, image, downinfo, resolved, is_season_download=is_season_download, is_debug_mode=is_debug_mode, blocking=True)
         except Exception as e:
             print(f"Error in start_download: {e}", file=sys.stderr)
             import traceback
@@ -144,13 +155,26 @@ class DownloadScreen(Screen):
         self.app.call_from_thread(self.download_finished)
 
     def update_ui(self):
-        if dl_tracker.state == "starting":
-            if dl_tracker.percent < 90:
-                dl_tracker.percent += 1
-        self.query_one("#dl-title", Label).update(f"Plik: {dl_tracker.filename}")
-        self.query_one("#dl-bar", ProgressBar).progress = dl_tracker.percent
-        speed_str = f" | Prędkość: {dl_tracker.speed} MB/s" if dl_tracker.state == "running" else ""
-        self.query_one("#dl-stats", Label).update(f"Stan: {dl_tracker.state}{speed_str}")
+        status = dl_tracker.get_current_status()
+        if status['state'] == "starting":
+            dl_tracker.increment_percent()
+            status['percent'] = dl_tracker.get_current_status()['percent']
+            
+        self.query_one("#dl-title", Label).update(f"Plik: {status['filename']}")
+        self.query_one("#dl-bar", ProgressBar).progress = status['percent']
+        speed_str = ""
+        eta_str = ""
+        if status['state'] == "running" and status['speed']:
+            speed_val = str(status['speed']).strip()
+            if "x" in speed_val.lower():
+                speed_str = f" | Prędkość: {speed_val}"
+            elif speed_val and speed_val not in ("0", "0.0", "0.00"):
+                speed_str = f" | Prędkość: {speed_val} MB/s"
+            
+            eta = status['eta']
+            if eta:
+                eta_str = f" | Pozostało: {eta}"
+        self.query_one("#dl-stats", Label).update(f"Stan: {status['state']}{speed_str}{eta_str}")
         if len(self.queue) > 1:
             self.query_one("#dl-queue-bar", ProgressBar).progress = self.current_idx
 
@@ -160,6 +184,6 @@ class DownloadScreen(Screen):
         if self.current_idx < len(self.queue):
             item = self.queue[self.current_idx]
             from tui.screens.scraping import ScrapingScreen
-            self.app.switch_screen(ScrapingScreen(item, self.queue[self.current_idx:]))
+            self.app.switch_screen(ScrapingScreen(item, self.queue[self.current_idx:], is_season=True))
         else:
             self.app.pop_screen()

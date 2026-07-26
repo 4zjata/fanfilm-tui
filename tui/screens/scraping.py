@@ -9,10 +9,11 @@ from tui.helpers import rate_source
 from tui.trackers import TUIProgressDialog
 
 class ScrapingScreen(Screen):
-    def __init__(self, item, queue=None):
+    def __init__(self, item, queue=None, is_season=False):
         super().__init__()
         self.item = item
         self.queue = queue or [item]
+        self.is_season = is_season or (queue is not None and len(queue) > 1)
         self.dialog = TUIProgressDialog()
         self.timer = None
 
@@ -67,40 +68,68 @@ class ScrapingScreen(Screen):
                         real_ffitem = ffinfo.get_item(tmdb_ref)
                         if real_ffitem:
                             ffitem = real_ffitem
-                            ffitem.keywords = ['210024']
                 else:
                     resolved = resolve_anilist_to_tmdb(ffitem.anilist_id, ffitem.episode)
                     if resolved:
                         tmdb_id, tmdb_season, tmdb_episode, resolved_title = resolved
                         from lib.defs import MediaRef
-                        tmdb_ref = MediaRef('show', tmdb_id, season=tmdb_season, episode=tmdb_episode)
+                        tmdb_ref = MediaRef('episode', tmdb_id, season=tmdb_season, episode=tmdb_episode)
                         real_ffitem = ffinfo.get_item(tmdb_ref)
                         if real_ffitem:
                             ffitem = real_ffitem
-                            ffitem.keywords = ['210024']
-                            if ffitem.show_item:
-                                ffitem.show_item.keywords = ['210024']
             else:
                 ffitem = ffinfo.get_item(self.item.ref)
                 
             if not ffitem:
                 ffitem = self.item
+            
+            if getattr(self.item, 'is_anilist', False):
+                ffitem.keywords = ['anime', '210024']
+                if getattr(ffitem, 'show_item', None):
+                    ffitem.show_item.keywords = ['anime', '210024']
+                
             vtag = ffitem.getVideoInfoTag()
             itype = 'show' if (ffitem.ref.is_episode or ffitem.ref.is_show) else 'movie'
+            
+            show_item = getattr(ffitem, 'show_item', None) or getattr(self.item, 'show_item', None)
+            tvshow_title = vtag.getEnglishTvShowTitle()
+            if not tvshow_title and show_item:
+                tvshow_title = show_item.title
+            if not tvshow_title:
+                tvshow_title = ffitem.title
+                
+            imdb = vtag.getUniqueID('imdb')
+            tmdb = vtag.getUniqueID('tmdb')
+            if itype == 'show':
+                if show_item:
+                    show_vtag = show_item.getVideoInfoTag()
+                    imdb = imdb or show_vtag.getUniqueID('imdb')
+                    tmdb = tmdb or show_vtag.getUniqueID('tmdb')
+                
+                # If still missing, fallback to ref IDs since for episodes ref.id is the show ID
+                if not tmdb and getattr(ffitem, 'ref', None) and getattr(ffitem.ref, 'tmdb', None):
+                    tmdb = str(ffitem.ref.tmdb)
+                if not imdb and getattr(ffitem, 'ref', None) and getattr(ffitem.ref, 'imdb', None):
+                    imdb = str(ffitem.ref.imdb)
             
             query = {
                 'title': vtag.getEnglishTitle() or vtag.getOriginalTitle() or ffitem.title,
                 'localtitle': ffitem.title,
                 'originalname': vtag.getOriginalTitle(),
-                'year': vtag.getYear(),
-                'imdb': vtag.getUniqueID('imdb'),
-                'tmdb': vtag.getUniqueID('tmdb'),
+                'year': vtag.getYear() or (show_item.year if show_item else None),
+                'imdb': imdb,
+                'tmdb': tmdb,
                 'season': ffitem.season,
                 'episode': ffitem.episode,
-                'tvshowtitle': (vtag.getEnglishTvShowTitle() or ffitem.title) if itype == 'show' else '',
+                'tvshowtitle': tvshow_title if itype == 'show' else '',
                 'premiered': str(ffitem.date or ''),
                 'ffitem': ffitem,
             }
+            
+            with open("fanfilm_tui.log", "a", encoding="utf-8") as f:
+                f.write(f"SCRAPING QUERY: title='{query['title']}' localtitle='{query['localtitle']}' "
+                             f"tvshowtitle='{query['tvshowtitle']}' season={query['season']} "
+                             f"episode={query['episode']} imdb={query['imdb']} tmdb={query['tmdb']} year={query['year']}\n")
             
             sf = sources()
             sf.getConstants(ffitem=ffitem)
@@ -108,7 +137,8 @@ class ScrapingScreen(Screen):
             self.app.call_from_thread(self.scraping_finished, sf, found)
         except Exception as e:
             import traceback
-            traceback.print_exc(file=sys.stderr)
+            with open("fanfilm_tui.log", "a", encoding="utf-8") as f:
+                f.write(f"Exception during scraping: {e}\n{traceback.format_exc()}\n")
             self.app.call_from_thread(self.scraping_finished, None, [])
 
     def update_ui(self):
@@ -153,7 +183,7 @@ class ScrapingScreen(Screen):
                 def on_alert_close(_=None):
                     if len(self.queue) > 1:
                         self.queue.pop(0)
-                        self.app.switch_screen(ScrapingScreen(self.queue[0], self.queue))
+                        self.app.switch_screen(ScrapingScreen(self.queue[0], self.queue, is_season=self.is_season))
                     else:
                         self.app.pop_screen()
                 self.app.push_screen(AlertScreen(msg), on_alert_close)
@@ -161,7 +191,7 @@ class ScrapingScreen(Screen):
                 self.notify("Nie znaleziono żadnych źródeł dla tej pozycji.", severity="warning")
                 if len(self.queue) > 1:
                     self.queue.pop(0)
-                    self.app.switch_screen(ScrapingScreen(self.queue[0], self.queue))
+                    self.app.switch_screen(ScrapingScreen(self.queue[0], self.queue, is_season=self.is_season))
                 else:
                     self.app.pop_screen()
             return
@@ -174,7 +204,7 @@ class ScrapingScreen(Screen):
             )
 
         found.sort(key=rate_source, reverse=True)
-        if len(self.queue) > 1:
+        if self.is_season:
             from tui.screens.download import DownloadScreen
             self.app.switch_screen(DownloadScreen(found, self.queue))
         else:

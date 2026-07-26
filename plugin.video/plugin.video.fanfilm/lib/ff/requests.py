@@ -192,7 +192,7 @@ def netcache_backend(cache: CacheArg = None, expire_after: ExpirationTime = None
     if netcache is None or cache_name is None:
         return netcache, cache_name, expire_after, readonly, None
     import os
-    if const.core.netcache.backend is False or os.environ.get('FF_FAKE') == '1':
+    if const.core.netcache.backend is False or (os.environ.get('FF_FAKE') == '1' and os.environ.get('FF_TUI_ENABLE_CACHE') != '1'):
         return None, None, 0, True, None
 
     from requests_cache.serializers.pipeline import Stage, SerializerPipeline

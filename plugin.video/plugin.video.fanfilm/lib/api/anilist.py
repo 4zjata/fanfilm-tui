@@ -12,7 +12,7 @@ from lib.ff import requests, cache, control
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.settings import settings
 from lib.defs import MediaRef
-from lib.ff.item import FFItem
+from lib.ff.item import FFItem, FFTitleAlias
 
 ANILIST_API_URL = "https://graphql.anilist.co"
 ANIZIP_API_URL = "https://api.ani.zip/mappings?anilist_id=%s"
@@ -59,6 +59,20 @@ def make_anilist_ffitem(media: Dict[str, Any]) -> FFItem:
         
     item.label = item.title
     
+    aliases = []
+    if titles.get('romaji'):
+        aliases.append(FFTitleAlias(titles['romaji'], 'romaji'))
+    if titles.get('english'):
+        aliases.append(FFTitleAlias(titles['english'], 'en'))
+    if titles.get('native'):
+        aliases.append(FFTitleAlias(titles['native'], 'native'))
+    for syn in media.get('synonyms') or []:
+        if syn and isinstance(syn, str):
+            aliases.append(FFTitleAlias(syn, 'synonym'))
+            
+    if aliases:
+        item.aliases_info = tuple(aliases)
+    
     # Clean description HTML tags
     desc = media.get('description') or ''
     desc_clean = re.sub(r'<[^>]+>', '', desc).strip()
@@ -85,6 +99,9 @@ def make_anilist_ffitem(media: Dict[str, Any]) -> FFItem:
     # Mark as anime keyword ID '210024' (TMDB Anime keyword ID)
     item.keywords = ['210024']
     
+    if media.get('idMal'):
+        item.mal_id = media['idMal']
+    
     if not is_movie:
         item.total_episodes = media.get('episodes') or 0
         
@@ -96,6 +113,7 @@ def make_anilist_ffitem(media: Dict[str, Any]) -> FFItem:
 
 MEDIA_FIELDS = """
 id
+idMal
 title {
   romaji
   english
@@ -113,6 +131,7 @@ startDate {
 format
 episodes
 genres
+synonyms
 """
 
 def search_anime(query: str, page: int = 1) -> List[FFItem]:

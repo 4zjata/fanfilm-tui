@@ -201,9 +201,13 @@ class HomeScreen(BaseScreen):
     @work(thread=True)
     def load_genre_map(self):
         try:
+            from concurrent.futures import ThreadPoolExecutor
             from lib.ff.tmdb import tmdb
-            movie_genres = tmdb.genres('movie')
-            show_genres = tmdb.genres('show')
+            with ThreadPoolExecutor(max_workers=2) as executor:
+                fut_movie = executor.submit(tmdb.genres, 'movie')
+                fut_show = executor.submit(tmdb.genres, 'show')
+                movie_genres = fut_movie.result()
+                show_genres = fut_show.result()
             for g in movie_genres + show_genres:
                 gid = g.get('id')
                 name = g.get('name')
@@ -461,12 +465,13 @@ class HomeScreen(BaseScreen):
                 results = get_trending_anime(page=1)
                 self.app.call_from_thread(self.show_results, results, "menu-trending", page=1)
             else:
+                from concurrent.futures import ThreadPoolExecutor
                 from lib.ff.tmdb import tmdb
-                movies = []
-                shows = []
-                for p in (1, 2):
-                    movies.extend(list(tmdb.trending('movie', 'week', page=p))[:15])
-                    shows.extend(list(tmdb.trending('show', 'week', page=p))[:15])
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    fut_movies = executor.submit(tmdb.trending, 'movie', 'week', page=1)
+                    fut_shows = executor.submit(tmdb.trending, 'show', 'week', page=1)
+                    movies = list(fut_movies.result())
+                    shows = list(fut_shows.result())
                 results = []
                 for m, s in zip(movies, shows):
                     results.append(m)
@@ -476,7 +481,7 @@ class HomeScreen(BaseScreen):
                 elif len(shows) > len(movies):
                     results.extend(shows[len(movies):])
                 
-                self.app.call_from_thread(self.show_results, results, "menu-trending", page=2)
+                self.app.call_from_thread(self.show_results, results, "menu-trending", page=1)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -490,12 +495,13 @@ class HomeScreen(BaseScreen):
                 results = get_popular_anime(page=1)
                 self.app.call_from_thread(self.show_results, results, "menu-popular", page=1)
             else:
+                from concurrent.futures import ThreadPoolExecutor
                 from lib.ff.tmdb import tmdb
-                movies = []
-                shows = []
-                for p in (1, 2):
-                    movies.extend(list(tmdb.discover_list('movie', 'popular', page=p))[:15])
-                    shows.extend(list(tmdb.discover_list('show', 'popular', page=p))[:15])
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    fut_movies = executor.submit(tmdb.discover_list, 'movie', 'popular', page=1)
+                    fut_shows = executor.submit(tmdb.discover_list, 'show', 'popular', page=1)
+                    movies = list(fut_movies.result())
+                    shows = list(fut_shows.result())
                 results = []
                 for m, s in zip(movies, shows):
                     results.append(m)
@@ -505,7 +511,7 @@ class HomeScreen(BaseScreen):
                 elif len(shows) > len(movies):
                     results.extend(shows[len(movies):])
                 
-                self.app.call_from_thread(self.show_results, results, "menu-popular", page=2)
+                self.app.call_from_thread(self.show_results, results, "menu-popular", page=1)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -519,12 +525,13 @@ class HomeScreen(BaseScreen):
                 results = get_top_rated_anime(page=1)
                 self.app.call_from_thread(self.show_results, results, "menu-top-rated", page=1)
             else:
+                from concurrent.futures import ThreadPoolExecutor
                 from lib.ff.tmdb import tmdb
-                movies = []
-                shows = []
-                for p in (1, 2):
-                    movies.extend(list(tmdb.discover_list('movie', 'top_rated', page=p))[:15])
-                    shows.extend(list(tmdb.discover_list('show', 'top_rated', page=p))[:15])
+                with ThreadPoolExecutor(max_workers=2) as executor:
+                    fut_movies = executor.submit(tmdb.discover_list, 'movie', 'top_rated', page=1)
+                    fut_shows = executor.submit(tmdb.discover_list, 'show', 'top_rated', page=1)
+                    movies = list(fut_movies.result())
+                    shows = list(fut_shows.result())
                 results = []
                 for m, s in zip(movies, shows):
                     results.append(m)
@@ -534,7 +541,7 @@ class HomeScreen(BaseScreen):
                 elif len(shows) > len(movies):
                     results.extend(shows[len(movies):])
                 
-                self.app.call_from_thread(self.show_results, results, "menu-top-rated", page=2)
+                self.app.call_from_thread(self.show_results, results, "menu-top-rated", page=1)
         except Exception as e:
             import traceback
             traceback.print_exc(file=sys.stderr)
@@ -1060,10 +1067,14 @@ class HomeScreen(BaseScreen):
                     parts = menu_id.split(":")
                     results = get_seasonal_anime(parts[1], int(parts[2]), page=page)
             else:
+                from concurrent.futures import ThreadPoolExecutor
                 from lib.ff.tmdb import tmdb
                 if menu_id == "menu-trending":
-                    movies = list(tmdb.trending('movie', 'week', page=page))[:15]
-                    shows = list(tmdb.trending('show', 'week', page=page))[:15]
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        fut_movies = executor.submit(tmdb.trending, 'movie', 'week', page=page)
+                        fut_shows = executor.submit(tmdb.trending, 'show', 'week', page=page)
+                        movies = list(fut_movies.result())[:15]
+                        shows = list(fut_shows.result())[:15]
                     for m, s in zip(movies, shows):
                         results.append(m)
                         results.append(s)
@@ -1072,8 +1083,11 @@ class HomeScreen(BaseScreen):
                     elif len(shows) > len(movies):
                         results.extend(shows[len(movies):])
                 elif menu_id == "menu-popular":
-                    movies = list(tmdb.discover_list('movie', 'popular', page=page))[:15]
-                    shows = list(tmdb.discover_list('show', 'popular', page=page))[:15]
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        fut_movies = executor.submit(tmdb.discover_list, 'movie', 'popular', page=page)
+                        fut_shows = executor.submit(tmdb.discover_list, 'show', 'popular', page=page)
+                        movies = list(fut_movies.result())[:15]
+                        shows = list(fut_shows.result())[:15]
                     for m, s in zip(movies, shows):
                         results.append(m)
                         results.append(s)
@@ -1082,8 +1096,11 @@ class HomeScreen(BaseScreen):
                     elif len(shows) > len(movies):
                         results.extend(shows[len(movies):])
                 elif menu_id == "menu-top-rated":
-                    movies = list(tmdb.discover_list('movie', 'top_rated', page=page))[:15]
-                    shows = list(tmdb.discover_list('show', 'top_rated', page=page))[:15]
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        fut_movies = executor.submit(tmdb.discover_list, 'movie', 'top_rated', page=page)
+                        fut_shows = executor.submit(tmdb.discover_list, 'show', 'top_rated', page=page)
+                        movies = list(fut_movies.result())[:15]
+                        shows = list(fut_shows.result())[:15]
                     for m, s in zip(movies, shows):
                         results.append(m)
                         results.append(s)
@@ -1096,16 +1113,21 @@ class HomeScreen(BaseScreen):
                     movie_ids_str = parts[1]
                     show_ids_str = parts[2]
                     
-                    movies = []
-                    shows = []
-                    
-                    if movie_ids_str and movie_ids_str != "None":
-                        genre_query = movie_ids_str.replace(",", "|")
-                        movies.extend(list(tmdb.discover('movie', with_genres=genre_query, page=page))[:30])
+                    with ThreadPoolExecutor(max_workers=2) as executor:
+                        if movie_ids_str and movie_ids_str != "None":
+                            genre_query_m = movie_ids_str.replace(",", "|")
+                            fut_m = executor.submit(tmdb.discover, 'movie', with_genres=genre_query_m, page=page)
+                        else:
+                            fut_m = None
                             
-                    if show_ids_str and show_ids_str != "None":
-                        genre_query = show_ids_str.replace(",", "|")
-                        shows.extend(list(tmdb.discover('show', with_genres=genre_query, page=page))[:30])
+                        if show_ids_str and show_ids_str != "None":
+                            genre_query_s = show_ids_str.replace(",", "|")
+                            fut_s = executor.submit(tmdb.discover, 'show', with_genres=genre_query_s, page=page)
+                        else:
+                            fut_s = None
+                            
+                        movies = list(fut_m.result())[:30] if fut_m else []
+                        shows = list(fut_s.result())[:30] if fut_s else []
                     
                     for m, s in zip(movies, shows):
                         results.append(m)

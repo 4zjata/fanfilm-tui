@@ -278,6 +278,10 @@ class LimitedFileDict(FileDict):
         """Return the raw content of a key."""
         content_dir = self.cache_dir / f'{key}{self.extension}'
         with self._try_io(key):
+            if content_dir.is_file():
+                return (
+                    content_dir.read_bytes() if self.is_binary else content_dir.read_text('UTF-8')
+                )
             for content_path in content_dir.iterdir():
                 # we can assume there is only one file in the directory
                 return (
@@ -287,23 +291,30 @@ class LimitedFileDict(FileDict):
 
     def __getitem__(self, key: str) -> Any:
         """Get a value from a key."""
-        return self.deserialize(key, self._get_raw(key))
+        with self._lock:
+            return self.deserialize(key, self._get_raw(key))
 
     def __delitem__(self, key: str) -> None:
         """Delete a value for a key."""
-        content_dir = self.cache_dir / f'{key}{self.extension}'
-        with self._try_io(key):
-            had_content = False
-            for content_path in content_dir.iterdir():
-                version = int(content_path.stem)
-                self._add_to_total_bytes(-content_path.stat().st_size)
-                content_path.unlink()
-                version_path = self.ids_dir / str(version)
-                version_path.unlink()
-                had_content = True
-            content_dir.rmdir()
-            if not had_content:
-                raise KeyError(f'File for key {key!r} not found.')
+        with self._lock:
+            content_dir = self.cache_dir / f'{key}{self.extension}'
+            with self._try_io(key):
+                had_content = False
+                if content_dir.is_file():
+                    self._add_to_total_bytes(-content_dir.stat().st_size)
+                    content_dir.unlink()
+                    had_content = True
+                elif content_dir.is_dir():
+                    for content_path in content_dir.iterdir():
+                        version = int(content_path.stem)
+                        self._add_to_total_bytes(-content_path.stat().st_size)
+                        content_path.unlink()
+                        version_path = self.ids_dir / str(version)
+                        version_path.unlink()
+                        had_content = True
+                    content_dir.rmdir()
+                if not had_content:
+                    raise KeyError(f'File for key {key!r} not found.')
 
     def get_oldest_key(self) -> Tuple[Optional[str], Optional[Path]]:
         """Return the oldest key.
@@ -327,20 +338,12 @@ class LimitedFileDict(FileDict):
         return key, path
 
     def __setitem__(self, key: str, value: Any) -> None:
-        content = self.serialize(value)
-        data = content.encode('UTF-8') if isinstance(content, str) else content
-        del content
-        if len(data) > self.maximum_file_bytes:
-            return
-        # We can make space without a lock.
-        # This reduces the time to wait for others.
-        try:
-            del self[key]
-        except KeyError:
-            pass
-        self.make_space(len(data))
-        with self._try_io(key):
-            # Inside the lock, we should make space to make sure we have it.
+        with self._lock:
+            content = self.serialize(value)
+            data = content.encode('UTF-8') if isinstance(content, str) else content
+            del content
+            if len(data) > self.maximum_file_bytes:
+                return
             try:
                 del self[key]
             except KeyError:
@@ -348,9 +351,12 @@ class LimitedFileDict(FileDict):
             self.make_space(len(data))
             content_dir_name = f'{key}{self.extension}'
             file_id = str(self.get_new_file_id())
-            content_file = self.cache_dir / content_dir_name / file_id
+            content_dir = self.cache_dir / content_dir_name
+            content_file = content_dir / file_id
             id_file = self.ids_dir / file_id
-            content_file.parent.mkdir(exist_ok=True)
+            if content_dir.exists() and not content_dir.is_dir():
+                content_dir.unlink()
+            content_dir.mkdir(exist_ok=True)
             content_file.write_bytes(data)
             self._add_to_total_bytes(len(data))
             id_file.write_text(key)

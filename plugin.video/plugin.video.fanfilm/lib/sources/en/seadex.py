@@ -37,11 +37,11 @@ class source:
             if not source_utils.is_anime(self.ffitem):
                 return None
 
-            anilist_id = None
+            anilist_id = getattr(self.ffitem, 'anilist_id', None)
             tmdb_id = getattr(self.ffitem, 'tmdb_id', '')
 
             # 1. Try Ani.zip using IMDb
-            if imdb:
+            if not anilist_id and imdb:
                 try:
                     url = f"https://api.ani.zip/mappings?imdb_id={imdb}"
                     resp = requests.get(url, timeout=10)
@@ -97,7 +97,8 @@ class source:
         try:
             if not source_utils.is_anime(self.ffitem):
                 return None
-            return urllib.parse.urlencode({'tvshowtitle': tvshowtitle, 'imdb': imdb, 'tvdb': tvdb})
+            anilist_id = getattr(self.ffitem, 'anilist_id', '')
+            return urllib.parse.urlencode({'tvshowtitle': tvshowtitle, 'imdb': imdb, 'tvdb': tvdb, 'anilist_id': anilist_id})
         except Exception:
             fflog_exc()
             return None
@@ -110,6 +111,15 @@ class source:
             tvshowtitle = params.get('tvshowtitle', '')
             imdb_id = params.get('imdb', imdb)
             tvdb_id = params.get('tvdb', tvdb)
+            anilist_id = params.get('anilist_id')
+
+            if anilist_id:
+                local_ep = getattr(self.ffitem, 'episode', episode)
+                return urllib.parse.urlencode({
+                    'anilist_id': anilist_id,
+                    'episode': local_ep,
+                    'type': 'tv'
+                })
 
             kitsu_id = None
             local_ep = None

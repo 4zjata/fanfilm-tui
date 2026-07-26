@@ -9,8 +9,24 @@ try:
 except AttributeError:
     pass
 
+# Patch requests.models annotations for compatibility with Python 3.13 get_type_hints
+try:
+    import requests.models
+    import requests.cookies
+    import requests.adapters
+    import typing
+    import datetime
+    requests.models.RequestsCookieJar = requests.cookies.RequestsCookieJar
+    requests.models.HTTPAdapter = requests.adapters.HTTPAdapter
+    requests.models.Any = typing.Any
+    requests.models.Literal = typing.Literal
+    requests.models.datetime = datetime
+except Exception:
+    pass
+
 # --- Environment Setup ---
 os.environ['FF_FAKE'] = '1'
+os.environ['FF_TUI_ENABLE_CACHE'] = '1'
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 # Save real streams
@@ -43,20 +59,6 @@ class MockBase: pass
 pyxbmct_mock.AddonDialogWindow = MockBase
 pyxbmct_mock.BlankRightList = MockBase
 sys.modules['pyxbmct'] = pyxbmct_mock
-
-import requests
-import requests_cache
-class MockCachedSession(requests.Session):
-    def __init__(self, *args, **kwargs):
-        valid_kwargs = {k: v for k, v in kwargs.items() if k not in (
-            'cache_name', 'expire_after', 'backend', 'serializer', 'urls_expire_after',
-            'cache_control', 'allowable_codes', 'allowable_methods', 'always_revalidate',
-            'ignored_parameters', 'match_headers', 'filter_fn', 'key_fn', 'stale_if_error',
-            'readonly'
-        )}
-        super().__init__(**valid_kwargs)
-requests_cache.CachedSession = MockCachedSession
-requests_cache.install_cache = lambda *args, **kwargs: None
 
 import lib
 lib.FAKE = True

@@ -1046,6 +1046,8 @@ class sources:
                     tmdb = ffitem.getVideoInfoTag().getUniqueID('tmdb')
                     if tmdb:
                         cache_imdb = f"tmdb:{tmdb}"
+                    elif getattr(ffitem, 'anilist_id', None):
+                        cache_imdb = f"anilist:{ffitem.anilist_id}"
 
                 if advanced_mode:
                     try:
@@ -1236,6 +1238,8 @@ class sources:
                 if not cache_imdb or cache_imdb == "0":
                     if tmdb:
                         cache_imdb = f"tmdb:{tmdb}"
+                    elif getattr(ffitem, 'anilist_id', None):
+                        cache_imdb = f"anilist:{ffitem.anilist_id}"
 
                 advanced_mode = settings.getString("tui.advanced_mode") == "true"
                 if advanced_mode:
@@ -2250,15 +2254,24 @@ class sources:
             return url
 
         except DeadLink as e:
-            # Przewidywane błędy (martwe źródło, invalid URL, itd.) - logujemy jako warning
             error_msg = str(e)
+            try:
+                with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
+                    lf.write(f"DEBUG: resolve_source DeadLink exception: {error_msg}\n")
+            except:
+                pass
             fflog.warning(f'Failed to resolve source: {error_msg}')
             if info:
                 control.infoDialog(f'{error_msg}', sound=False, icon='INFO')
             return
 
         except Exception as e:
-            # Nieprzewidziane błędy - logujemy jako exception
+            import traceback
+            try:
+                with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
+                    lf.write(f"DEBUG: resolve_source Exception: {e}\n{traceback.format_exc()}\n")
+            except:
+                pass
             fflog_exc()
             error_info = L(32401, 'No stream available')
             if str(e):
