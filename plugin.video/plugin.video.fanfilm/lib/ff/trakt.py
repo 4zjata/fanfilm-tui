@@ -26,7 +26,7 @@ from .calendar import utc_timestamp, fromisoformat
 from .control import dataPath as DATA_PATH
 from .tmdb import Tmdb, tmdb
 from .control import max_thread_workers
-from ..indexers.defs import VideoIds
+from ..defs import VideoIds
 from ..service.client import service_client
 from .log_utils import fflog, fflog_exc
 from .debug import logtime

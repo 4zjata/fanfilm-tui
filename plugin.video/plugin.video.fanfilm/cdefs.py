@@ -54,7 +54,7 @@ from typing import Optional, Union, Any, Collection, Iterable, Sequence, Mapping
 from typing_extensions import Literal, Self, TypeIs, Generic, get_args as get_typing_args
 from attrs import frozen, field
 from frozendict import frozendict
-from lib.indexers.defs import DirItemSource, CodeId
+from lib.ff.dir_defs import DirItemSource, CodeId
 from lib.kolang import L  # noqa: 401
 if TYPE_CHECKING:
     from typing_extensions import TypeAlias, ClassVar

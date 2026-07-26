@@ -42,7 +42,7 @@ from cdefs import InfoDetails
 from const import const
 if TYPE_CHECKING:
     from types import EllipsisType
-    from ..indexers.defs import CodeId
+    from .dir_defs import CodeId
 
 
 def tmdb_locale() -> str:

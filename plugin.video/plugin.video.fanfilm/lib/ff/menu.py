@@ -570,8 +570,12 @@ class KodiDirectory:
             menu = (*menu, *ffitem.cm_menu)
         top_menu = (*self.menu_top, *(kwargs.get('menu_top') or ()))
         if const.debug.crash_menu:
-            from ..main import crash
-            menu = (('CRASH', url_for(crash)), *menu)
+            try:
+                from ..main import crash
+            except ImportError:  # lib/main.py usunięte (wejście Kodi)
+                pass
+            else:
+                menu = (('CRASH', url_for(crash)), *menu)
         # create context-menu
         auto_menu = kwargs.get('auto_menu', True)
         if auto_menu is False:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 
-# TODO:  move to lib/ff/...
+# (przeniesione z lib/indexers/lists/__init__.py)
 
 class ListsInfo:
     """Simple class to check if "my lists" are enabled."""
@@ -13,23 +13,23 @@ class ListsInfo:
         return self.trakt_enabled() or self.tmdb_enabled() or self.imdb_enabled() or self.own_enabled()
 
     def trakt_enabled(self) -> bool:
-        from ...ff.trakt import trakt
+        from .trakt import trakt
         return bool(trakt.credentials())
 
     def tmdb_enabled(self) -> bool:
-        from ...ff.tmdb import tmdb
+        from .tmdb import tmdb
         return bool(tmdb.credentials())
 
     def imdb_enabled(self) -> bool:
-        from ...ff.settings import settings
+        from .settings import settings
         return bool(settings.getString('imdb.user'))
 
     def mdblist_enabled(self, *, premium: bool | None = None) -> bool:
         from const import const
-        from ...ff.settings import settings
+        from .settings import settings
         if const.indexer.mdblist.enabled and (const.dev.mdblist.api_key or settings.getString('mdblist.api_key')):
             if premium is not None:
-                from .mdblist import mdblist
+                from ..api.mdblist import mdblist
                 return mdblist.is_premium() == premium
             return True
         return False

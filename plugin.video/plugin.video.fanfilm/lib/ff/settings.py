@@ -308,7 +308,7 @@ class SettingsManager:
                 proxy = SettingsProxy(self)
                 return getattr(proxy, node.id)
             from enum import Enum
-            from ..indexers.lists import ListsInfo
+            from .lists_info import ListsInfo
             from const import const
             import cdefs
             names = {

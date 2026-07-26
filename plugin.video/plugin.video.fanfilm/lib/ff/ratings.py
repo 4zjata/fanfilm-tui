@@ -366,7 +366,7 @@ def enabled_rating_services(*,
         return True
 
     if logged:
-        from ..indexers.lists import ListsInfo
+        from .lists_info import ListsInfo
         linfo = ListsInfo()
     else:
         linfo = None

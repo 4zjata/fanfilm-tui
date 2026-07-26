@@ -38,10 +38,13 @@ from .routing import url_for
 from .info import ffinfo
 from .kotools import KodiRpc
 from ..defs import MediaRef, FFRef
-from ..indexers.navigator import play
 from ..kolang import L
 from const import const, StrmFilename
 from cdefs import InfoDetails
+
+#: Kodi navigator usunięty — generowanie .strm (biblioteka Kodi) jest martwe
+#: poza Kodi; wywołanie zapisu biblioteki rzuci przy url_for(play, ...).
+play = None
 
 
 class InLibDict(TypedDict):

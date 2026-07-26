@@ -32,7 +32,7 @@ from xbmcgui import ListItem
 from . import control
 from .db import state
 from .item import FFItem
-from ..indexers.defs import VideoIds
+from ..defs import VideoIds
 from .log_utils import fflog, fflog_exc
 from .control import close_busy_dialog, syshandle, resources_file
 from .db import state

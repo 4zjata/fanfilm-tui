@@ -21,7 +21,7 @@ from .types import JsonResult, JsonData, Params
 from .kotools import KodiRpc
 from .item import FFItem
 from .db import Lock, sql_dump
-from ..indexers.defs import VideoSequenceMixin
+from .dir_defs import VideoSequenceMixin
 from .settings import settings, advanced_settings
 from .calendar import fromisoformat
 from .log_utils import fflog
