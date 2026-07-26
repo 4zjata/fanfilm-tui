@@ -430,4 +430,14 @@ class ServiceClient:
 
 
 #: Default global service client.
+#: Poza Kodi (FAKE) usługa HTTP nie istnieje — domyślny jest klient
+#: in-process (FakeServiceClient: FFID, stan, bez sieci).
+from lib import FAKE as _FAKE  # noqa: E402
 service_client = ServiceClient()
+if _FAKE:
+    import sys as _sys
+    _fc = _sys.modules.get('lib.service.fake_client')
+    if _fc is not None and hasattr(_fc, 'FakeServiceClient'):
+        service_client = _fc.FakeServiceClient()
+    # W przeciwnym razie fake_client (który importuje ten moduł) podmieni
+    # service_client na końcu własnego importu — patrz fake_client.py.

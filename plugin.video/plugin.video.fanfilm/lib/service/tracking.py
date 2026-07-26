@@ -3,10 +3,10 @@ from __future__ import annotations
 from attrs import frozen, field
 from typing import Optional, List, TYPE_CHECKING
 from typing_extensions import Literal, Protocol, Self
-from ...ff.calendar import utc_timestamp
+from ..ff.calendar import utc_timestamp
 if TYPE_CHECKING:
-    from ...defs import MediaRef
-    from ...ff.db.playback import MediaPlayInfo
+    from ..defs import MediaRef
+    from ..ff.db.playback import MediaPlayInfo
 
 
 TrackingActionType = Literal['start', 'pause', 'stop', 'watched', 'unwatched', 'reset_progress']

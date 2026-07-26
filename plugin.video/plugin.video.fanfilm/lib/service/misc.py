@@ -472,7 +472,7 @@ def update_playback_db_by_kodi_info(kodi: KodiVideoInfo, *, action: Optional[Tra
 def update_playback_db(playback: MediaPlayInfo, *, play_count: Optional[int] = None, action: Optional[TrackingActionType] = None) -> bool:
     """Update playback DB play count."""
     from ..ff.trakt import trakt
-    from .main import works
+    from .tracking import tracking_service
 
     fflog(f'[playback] {playback=}, {play_count=}, {action=}')
 
@@ -491,7 +491,7 @@ def update_playback_db(playback: MediaPlayInfo, *, play_count: Optional[int] = N
         if result:
             trakt.updated()
 
-    if works.tracking_service is not None:
-        works.tracking_service.action(TrackingAction.from_playback(action, playback))
+    if tracking_service is not None:
+        tracking_service.action(TrackingAction.from_playback(action, playback))
 
     return result

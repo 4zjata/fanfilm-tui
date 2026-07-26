@@ -128,3 +128,12 @@ class FakeServiceClient(ServiceClient):
     def set_media_files(self, data: Dict[str, str]) -> None:
         """Set media list files (m3u8 proxy)."""
         self._media_files = data
+
+
+# Poza Kodi klient in-process jest domyślny — podmień globalny singleton
+# (client.py mógł zostać zaimportowany pierwszy, z realnym ServiceClient).
+from lib import FAKE as _FAKE  # noqa: E402
+if _FAKE:
+    from . import client as _client_module
+    if not isinstance(_client_module.service_client, FakeServiceClient):
+        _client_module.service_client = FakeServiceClient()
