@@ -51,14 +51,9 @@ ADDON_DIR = REPO_ROOT / 'plugin.video' / 'plugin.video.fanfilm'
 sys.path.insert(0, str(ADDON_DIR))
 sys.path.insert(0, str(ADDON_DIR / 'lib'))
 sys.path.insert(0, str(ADDON_DIR / 'lib' / '3rd'))
-sys.path.insert(0, str(ADDON_DIR / 'lib' / 'fake'))
-
-import types
-pyxbmct_mock = types.ModuleType('pyxbmct')
-class MockBase: pass
-pyxbmct_mock.AddonDialogWindow = MockBase
-pyxbmct_mock.BlankRightList = MockBase
-sys.modules['pyxbmct'] = pyxbmct_mock
+# Warstwa natywna: moduły o nazwach API Kodi (xbmc, xbmcgui, pyxbmct, ...)
+# delegujące do lib.native — dla scraperów/resolveurl/legacy lib.
+sys.path.insert(0, str(ADDON_DIR / 'lib' / 'native' / 'kodi_shim'))
 
 import lib
 lib.FAKE = True
@@ -67,10 +62,5 @@ from lib.service.fake_client import FakeServiceClient
 import lib.service.client as service_client_mod
 service_client_mod.service_client = FakeServiceClient()
 
-import xbmcgui
-class TUIDialogMock:
-    def notification(self, *args, **kwargs): pass
-    def yesno(self, *args, **kwargs): return True
-    def ok(self, *args, **kwargs): return True
-    def yesnocustom(self, *args, **kwargs): return 2
-xbmcgui.Dialog = lambda: TUIDialogMock()
+# Dialogi: lib.native.dialogs domyślnie auto-potwierdza (dawny TUIDialogMock);
+# TUI może zarejestrować prawdziwe modale przez register_dialog_handler().

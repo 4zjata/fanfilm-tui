@@ -25,10 +25,10 @@ top_ff_path = Path(__file__).parent
 # Add paths to 3rd-party libs.
 sys.path.insert(0, str(top_ff_path / '3rd'))
 sys.path.insert(0, str(top_ff_path / '3rd' / 'jwgraph'))  # contains a few modules
-# Add fake xmbc modules (DEBUG & TESTS).
+# Add native Kodi-API shim modules (xbmc, xbmcgui, ... -> lib.native).
 if FAKE:
     import os
-    sys.path.insert(0, str(top_ff_path / 'fake'))
+    sys.path.insert(0, str(top_ff_path / 'native' / 'kodi_shim'))
     if os.environ.get('XBMC_MOCK') == '1':
         sys.path.insert(0, str(top_ff_path / 'fake' / 'raw'))
         MOCK = True
