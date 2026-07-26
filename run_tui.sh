@@ -7,9 +7,9 @@ cd "$DIR"
 if [ ! -d ".venv" ]; then
     echo "Tworzenie izolowanego środowiska wirtualnego (venv)..."
     python3 -m venv .venv
-    echo "Instalowanie zależności (textual, rich, pillow)..."
+    echo "Instalowanie fanfilm-tui (pip install -e .)..."
     .venv/bin/pip install -U pip
-    .venv/bin/pip install textual rich pillow requests requests_cache textual-image pynacl six
+    .venv/bin/pip install -e ".[dev]"
 fi
 
 exec .venv/bin/python fanfilm_tui.py "$@"

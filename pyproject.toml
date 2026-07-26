@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fanfilm-tui"
+version = "0.1.0"
+description = "FanFilm TUI — terminalowy agregator filmów/seriali/anime (Textual)"
+requires-python = ">=3.11"
+dependencies = [
+    "textual",
+    "rich",
+    "pillow",
+    "requests",
+    "requests_cache",
+    "textual-image",
+    "pynacl",
+    "six",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+]
+
+[project.scripts]
+fanfilm-tui = "fanfilm_tui:main"
+
+[tool.setuptools]
+# Układ przejściowy: lib/ wtyczki jest nadal dołączane przez sys.path
+# w tui/environment.py (do Etapu 6 odsprzęgania). Instalujemy tylko TUI.
+packages = ["tui", "tui.screens", "tui.components"]
+py-modules = ["fanfilm_tui"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+markers = [
+    'network: testy wymagające dostępu do sieci (deselect: -m "not network")',
+]
