@@ -13,3 +13,4 @@ scratch/
 downloads/
 *.mp4
 *.m3u
+*.egg-info/
