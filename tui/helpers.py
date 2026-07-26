@@ -8,6 +8,50 @@ import time
 
 from lib.ff.settings import settings
 
+
+def resolve_first_working(sf, candidates, *, max_attempts=5, on_progress=None, is_cancelled=None):
+    """Resolve the first working source from an ordered candidate list.
+
+    Tries each candidate's resolve_source() in order and returns the first that
+    yields a usable URL, so a dead link no longer strands the user — playback /
+    download automatically falls through to the next best source.
+
+    Args:
+        sf: a `sources` instance (provides getConstants + resolve_source).
+        candidates: ordered list of Source objects (best first).
+        max_attempts: cap on how many candidates to try.
+        on_progress: optional callback(i, n, source) called before each attempt
+                     (1-indexed) so the UI can show "trying (i/N): provider…".
+        is_cancelled: optional callable() -> bool; if it returns True the loop
+                      aborts and returns (None, None, i).
+
+    Returns:
+        (resolved_url, chosen_source, attempts_made). resolved_url/chosen_source
+        are None when nothing resolved.
+    """
+    if not candidates:
+        return None, None, 0
+    n = min(len(candidates), max_attempts)
+    attempts = 0
+    for i in range(n):
+        if is_cancelled is not None and is_cancelled():
+            return None, None, attempts
+        source = candidates[i]
+        attempts = i + 1
+        if on_progress is not None:
+            try:
+                on_progress(attempts, n, source)
+            except Exception:
+                pass
+        try:
+            sf.getConstants(ffitem=source.ffitem)
+            resolved = sf.resolve_source(source)
+        except Exception:
+            resolved = None
+        if resolved:
+            return resolved, source, attempts
+    return None, None, attempts
+
 def get_truncated_plot(plot: str, width: int = 40, max_lines: int = 15) -> str:
     lines = textwrap.wrap(plot, width=width)
     if not lines: return "Brak opisu."

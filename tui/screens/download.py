@@ -11,6 +11,10 @@ from lib.ff.downloader import download
 from tui.trackers import dl_tracker
 
 class DownloadScreen(Screen):
+    BINDINGS = [
+        ("escape", "cancel_download", "Anuluj"),
+    ]
+
     def __init__(self, sources_list, queue):
         super().__init__()
         self.sources_list = sources_list if isinstance(sources_list, list) else [sources_list]
@@ -18,6 +22,14 @@ class DownloadScreen(Screen):
         self.queue = queue
         self.current_idx = 0
         self.timer = None
+        self.cancelled = False
+
+    def action_cancel_download(self) -> None:
+        self.cancelled = True
+        self.notify("Anulowano pobieranie", severity="warning")
+        if self.timer:
+            self.timer.stop()
+        self.app.pop_screen()
 
     def compose(self) -> ComposeResult:
         with Vertical(id="download-pane"):
@@ -53,15 +65,24 @@ class DownloadScreen(Screen):
             chosen_source = None
             fallback_resolved = None
             fallback_source = None
-            
-            for idx, source in enumerate(self.sources_list):
+
+            try:
+                max_attempts = settings.getInt("resolve.fallback.max_attempts") or 5
+            except Exception:
+                max_attempts = 5
+            candidates = self.sources_list[:max_attempts]
+            n = len(candidates)
+
+            for idx, source in enumerate(candidates):
+                if self.cancelled:
+                    return
                 self.source = source
                 ffitem = source.ffitem
                 if ffitem.ref.is_episode:
                     dname_base = f"{ffitem.vtag.getTvShowTitle() or ffitem.title} S{ffitem.season:02d}E{ffitem.episode:02d}"
                 else:
                     dname_base = ffitem.title
-                dl_tracker.set_state(filename=f"{dname_base} (rozwiązywanie {source.provider}...)")
+                dl_tracker.set_state(filename=f"{dname_base} (źródło {idx + 1}/{n}: {source.provider}...)")
                 
                 sf = sources()
                 sf.getConstants(ffitem=source.ffitem)
@@ -118,7 +139,7 @@ class DownloadScreen(Screen):
                 chosen_source = fallback_source
                 self.source = chosen_source
                 
-            if resolved:
+            if resolved and not self.cancelled:
                 ffitem = chosen_source.ffitem
                 year = ffitem.year
                 if ffitem.ref.is_episode:
@@ -152,7 +173,9 @@ class DownloadScreen(Screen):
             print(f"Error in start_download: {e}", file=sys.stderr)
             import traceback
             traceback.print_exc(file=sys.stderr)
-        self.app.call_from_thread(self.download_finished)
+        # If the user cancelled we already popped the screen; don't advance the queue.
+        if not self.cancelled:
+            self.app.call_from_thread(self.download_finished)
 
     def update_ui(self):
         status = dl_tracker.get_current_status()

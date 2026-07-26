@@ -47,3 +47,37 @@ lib.FAKE = True
 
 from lib.native import compat  # noqa: E402
 compat.apply()
+
+# Route uncaught exceptions (raw threads + interpreter-level) to the log with a
+# full traceback, so a background thread crash (mpv monitor, provider workers,
+# season download worker) is recorded instead of vanishing or corrupting the TUI.
+try:
+    import threading as _threading  # noqa: E402
+    import traceback as _tb  # noqa: E402
+    from lib.ff.log_utils import fflog as _fflog  # noqa: E402
+
+    def _thread_excepthook(args):
+        try:
+            _fflog(f"[THREAD-CRASH] {args.exc_type.__name__} in {args.thread.name}: {args.exc_value!r}\n"
+                   + "".join(_tb.format_exception(args.exc_type, args.exc_value, args.exc_traceback)))
+        except Exception:
+            pass
+
+    _threading.excepthook = _thread_excepthook
+
+    _prev_excepthook = sys.excepthook
+
+    def _sys_excepthook(exc_type, exc_value, exc_tb):
+        try:
+            _fflog(f"[CRASH] {exc_type.__name__}: {exc_value!r}\n"
+                   + "".join(_tb.format_exception(exc_type, exc_value, exc_tb)))
+        except Exception:
+            pass
+        try:
+            _prev_excepthook(exc_type, exc_value, exc_tb)
+        except Exception:
+            pass
+
+    sys.excepthook = _sys_excepthook
+except Exception:
+    pass

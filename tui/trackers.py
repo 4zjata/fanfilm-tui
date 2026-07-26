@@ -1,5 +1,6 @@
 import lib.ff.downloader as downloader
 import threading
+from lib.ff.log_utils import fflog
 
 class TUIProgressDialog:
     def __init__(self):
@@ -208,11 +209,7 @@ setup_downloader_mocking()
 
 def _season_download_worker(episodes):
     import traceback
-    try:
-        with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-            lf.write("DEBUG: _season_download_worker thread started.\n")
-    except:
-        pass
+    fflog("[SEASON] _season_download_worker thread started.")
 
     try:
         import threading
@@ -224,27 +221,24 @@ def _season_download_worker(episodes):
 
         queue = list(episodes)
         active_jobs = {} # filename -> True
-        
+
         max_concurrent = 3
         try:
             val = settings.getInt("download.max_concurrent")
             if val >= 1:
                 max_concurrent = val
         except Exception as e:
-            with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                lf.write(f"DEBUG: failed to read max_concurrent setting: {e}\n")
-            
-        with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-            lf.write(f"DEBUG: max_concurrent set to {max_concurrent}, queue size: {len(queue)}\n")
-            
+            fflog(f"[SEASON] failed to read max_concurrent setting: {e}")
+
+        fflog(f"[SEASON] max_concurrent set to {max_concurrent}, queue size: {len(queue)}")
+
         while queue or active_jobs:
             # Clean up finished jobs
             for filename in list(active_jobs.keys()):
                 if filename not in dl_tracker.get_active_downloads():
                     active_jobs.pop(filename, None)
-                    with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                        lf.write(f"DEBUG: Job finished and removed: {filename}\n")
-                    
+                    fflog(f"[SEASON] Job finished and removed: {filename}")
+
             # Fill concurrent download slots
             if len(active_jobs) < max_concurrent and queue:
                 ep = queue.pop(0)
@@ -279,8 +273,7 @@ def _season_download_worker(episodes):
                 dl_tracker.update(fake_name, percentage="0%", state="starting")
                 active_jobs[fake_name] = True
 
-                with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                    lf.write(f"DEBUG: Processing episode {dname_base} (remaining queue: {len(queue)})\n")
+                fflog(f"[SEASON] Processing episode {dname_base} (remaining queue: {len(queue)})")
 
                 try:
                     from lib.defs import MediaRef
@@ -330,38 +323,37 @@ def _season_download_worker(episodes):
                         'ffitem': ffitem,
                     }
                     
-                    with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                        lf.write(f"DEBUG: Scraping query constructed: {query}\n")
-                    
+                    fflog(f"[SEASON] Scraping query constructed: title={query['title']!r} tvshowtitle={query['tvshowtitle']!r} s={query['season']} e={query['episode']} imdb={query['imdb']} tmdb={query['tmdb']}")
+
                     sf = sources()
                     sf.getConstants(ffitem=ffitem)
-                    
-                    with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                        lf.write("DEBUG: Calling sf.get_sources()...\n")
-                    
+
+                    fflog("[SEASON] Calling sf.get_sources()...")
+
                     found = sf.get_sources(**query, progress_dialog=None)
-                    
-                    with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                        lf.write(f"DEBUG: sf.get_sources() returned {len(found) if found else 0} sources\n")
-                        
+
+                    fflog(f"[SEASON] sf.get_sources() returned {len(found) if found else 0} sources")
+
                     if found:
                         found.sort(key=rate_source, reverse=True)
-                        
+
+                        try:
+                            max_attempts = settings.getInt("resolve.fallback.max_attempts") or 5
+                        except Exception:
+                            max_attempts = 5
                         resolved_url = None
                         resolved_source = None
-                        for source in found:
+                        for source in found[:max_attempts]:
                             sf.getConstants(ffitem=source.ffitem)
                             resolved_url = sf.resolve_source(source)
                             if resolved_url:
                                 resolved_source = source
                                 break
                             else:
-                                with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                                    lf.write(f"DEBUG: Source from {source.provider} failed to resolve, trying next...\n")
-                                    
-                        with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                            lf.write(f"DEBUG: resolved_url: {resolved_url[:50] if resolved_url else 'None'}\n")
-                            
+                                fflog(f"[SEASON] Source from {source.provider} failed to resolve, trying next...")
+
+                        fflog(f"[SEASON] resolved_url: {resolved_url[:50] if resolved_url else 'None'}")
+
                         if resolved_url and resolved_source:
                             source = resolved_source
                             ffitem = source.ffitem
@@ -385,44 +377,34 @@ def _season_download_worker(episodes):
                             else:
                                 downinfo = ''
                                 
-                            with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                                lf.write(f"DEBUG: Starting download for {dname}...\n")
-                            
+                            fflog(f"[SEASON] Starting download for {dname}...")
+
                             # Remove fake starting job
                             active_jobs.pop(fake_name, None)
                             dl_tracker.remove_active_download(fake_name)
-                            
+
                             # Start asynchronously in non-blocking mode (blocking=False)
                             download(dname, year, image, downinfo, resolved_url, is_season_download=True, is_debug_mode=True, blocking=False)
                             active_jobs[dname] = True
-                            with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                                lf.write(f"DEBUG: Download started successfully for {dname}\n")
+                            fflog(f"[SEASON] Download started successfully for {dname}")
                         else:
-                            with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                                lf.write(f"DEBUG: Failed to resolve source URL for episode {dname_base}\n")
+                            fflog(f"[SEASON] Failed to resolve source URL for episode {dname_base}")
                             active_jobs.pop(fake_name, None)
                             dl_tracker.update(fake_name, percentage="0%", state="broken")
                     else:
-                        with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                            lf.write(f"DEBUG: No sources found for episode {dname_base}\n")
+                        fflog(f"[SEASON] No sources found for episode {dname_base}")
                         active_jobs.pop(fake_name, None)
                         dl_tracker.update(fake_name, percentage="0%", state="broken")
                 except Exception as e:
-                    with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                        lf.write(f"DEBUG: Exception in loop iteration: {e}\n{traceback.format_exc()}\n")
+                    fflog(f"[SEASON] Exception in loop iteration: {e}\n{traceback.format_exc()}")
                     active_jobs.pop(fake_name, None)
                     dl_tracker.update(fake_name, percentage="0%", state="broken")
-                    
+
             time.sleep(1.0)
     except Exception as e:
-        with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-            lf.write(f"DEBUG: CRITICAL EXCEPTION in _season_download_worker: {e}\n{traceback.format_exc()}\n")
+        fflog(f"[SEASON] CRITICAL EXCEPTION in _season_download_worker: {e}\n{traceback.format_exc()}")
 
 def start_season_download(episodes):
     import threading
-    try:
-        with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-            lf.write(f"DEBUG: start_season_download called with {len(episodes)} episodes.\n")
-    except:
-        pass
+    fflog(f"[SEASON] start_season_download called with {len(episodes)} episodes.")
     threading.Thread(target=_season_download_worker, args=(episodes,), daemon=True).start()

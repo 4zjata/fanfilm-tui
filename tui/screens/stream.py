@@ -8,7 +8,7 @@ from textual.containers import Vertical
 from textual.screen import Screen
 from textual.widgets import Label, ProgressBar, Footer
 
-from tui.helpers import play_in_mpv
+from tui.helpers import play_in_mpv, resolve_first_working
 from lib.ff.settings import settings
 
 class StreamScreen(Screen):
@@ -18,7 +18,10 @@ class StreamScreen(Screen):
 
     def __init__(self, source):
         super().__init__()
-        self.source = source
+        # Accept either a single source or an ordered candidate list (best first).
+        # The list lets resolve auto-fall-through to the next source when a link is dead.
+        self.sources_list = source if isinstance(source, list) else [source]
+        self.source = self.sources_list[0]
         self.progress_timer = None
         self.cancelled = False
 
@@ -62,10 +65,35 @@ class StreamScreen(Screen):
             from lib.ff.sources import sources
             self.app.call_from_thread(self.update_status, "Rozwiązywanie linku do streamingu...")
             sf = sources()
-            sf.getConstants(ffitem=self.source.ffitem)
-            resolved = sf.resolve_source(self.source)
-            
+
+            try:
+                max_attempts = settings.getInt("resolve.fallback.max_attempts") or 5
+            except Exception:
+                max_attempts = 5
+
+            def _on_progress(i, n, src):
+                if i == 1:
+                    self.app.call_from_thread(self.update_status, f"Rozwiązywanie linku ({i}/{n}): {src.provider}…")
+                else:
+                    self.app.call_from_thread(self.notify,
+                                              f"Źródło nie działa — próbuję następne ({i}/{n}): {src.provider}…",
+                                              severity="warning")
+                    self.app.call_from_thread(self.update_status, f"Rozwiązywanie linku ({i}/{n}): {src.provider}…")
+
+            resolved, chosen, attempts = resolve_first_working(
+                sf, self.sources_list, max_attempts=max_attempts,
+                on_progress=_on_progress, is_cancelled=lambda: self.cancelled,
+            )
+            if chosen is not None:
+                self.source = chosen
+
             if self.cancelled:
+                return
+            if not resolved:
+                n = min(len(self.sources_list), max_attempts)
+                self.app.call_from_thread(self.notify,
+                                          f"Żadne z {n} źródeł nie działa.", severity="error")
+                self.app.call_from_thread(self.app.pop_screen)
                 return
 
             info_hash = None

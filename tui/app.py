@@ -203,6 +203,10 @@ class FanFilmApp(App):
         if not settings.getString("tui.menu_type"):
             settings.set("tui.menu_type", "sidebar")
 
+        # Resolve auto-fallback: how many sources to try before giving up.
+        if not settings.getString("resolve.fallback.max_attempts"):
+            settings.set("resolve.fallback.max_attempts", "5")
+
         # Torrentio & Streaming defaults
         if not settings.getString("torrentio.enabled"):
             settings.set("torrentio.enabled", "true")
@@ -274,6 +278,47 @@ class FanFilmApp(App):
                 settings.set(f"provider.{p}", "true")
             for p in POLISH_PROVIDERS:
                 settings.set(f"provider.{p}", "true")
+
+    def _handle_exception(self, error):
+        """Global crash guard.
+
+        Textual's default handler always exits the app; here we log the traceback,
+        show a toast, and keep running so a stray exception in a callback/timer/
+        worker no longer kills the whole session. A burst of crashes (>5 in 30s)
+        falls through to the real exit to avoid an infinite error loop.
+        """
+        import time
+        from collections import deque
+        try:
+            from lib.ff.log_utils import fflog, fflog_exc
+            fflog(f"[TUI] Unhandled exception (guarded): {error!r}")
+            try:
+                fflog_exc()
+            except Exception:
+                pass
+        except Exception:
+            pass
+
+        try:
+            now = time.monotonic()
+        except Exception:
+            now = 0.0
+        times = getattr(self, "_crash_times", None)
+        if times is None:
+            times = deque(maxlen=32)
+            self._crash_times = times
+        times.append(now)
+        recent = [t for t in times if now - t <= 30]
+        if len(recent) > 5:
+            # too many crashes in a short window — let Textual exit for real
+            return super()._handle_exception(error)
+
+        try:
+            self.notify(f"Błąd wewnętrzny: {error!r} — szczegóły w logu",
+                        severity="error", timeout=8)
+        except Exception:
+            pass
+        # swallow — do NOT exit
 
     def on_mount(self):
         self.anime_mode = False

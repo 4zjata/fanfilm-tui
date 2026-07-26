@@ -348,14 +348,29 @@ class SourceSelectScreen(Screen):
 
     def action_stream_source(self) -> None:
         source = self.get_selected_source()
-        if source:
-            self.app.push_screen(StreamScreen(source))
+        if not source:
+            return
+        # Enter fires BOTH the screen binding ("enter" -> stream_source) AND
+        # DataTable.RowSelected -> on_data_table_row_selected -> here, which would
+        # push StreamScreen twice. Guard so only the first push goes through; the
+        # flag is cleared when this screen is resumed (StreamScreen popped back).
+        if getattr(self, "_stream_pushing", False):
+            return
+        self._stream_pushing = True
+        # Pass the selected source first, then the rest in current sort order, so
+        # StreamScreen can auto-fall-through to the next source if this link is dead.
+        candidates = [source] + [s for s in self.filtered_sources if s != source]
+        self.app.push_screen(StreamScreen(candidates))
 
     def action_download_source(self) -> None:
         source = self.get_selected_source()
         if source:
             candidates = [source] + [s for s in self.filtered_sources if s != source]
             self.app.switch_screen(DownloadScreen(candidates, self.queue))
+
+    def on_screen_resume(self) -> None:
+        # Re-arm the stream-push guard when returning from StreamScreen.
+        self._stream_pushing = False
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.action_stream_source()
