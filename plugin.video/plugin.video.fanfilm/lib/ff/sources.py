@@ -55,6 +55,7 @@ from .db import state
 from .db.search import sources_edit_db
 from .threads import ThreadCanceled
 from ..sources import SourceItem, SourceMeta, Source, scan_source_modules, clear_source_modules
+from .scrape_report import ProviderReport
 from .log_utils import fflog, fflog_exc, log
 from .workers import Thread
 from .settings import settings
@@ -289,6 +290,14 @@ class sources:
     # Debug. Run single source provider without threads.
     DEBUG_SINGLE_PROVIDER: ClassVar[str | None] = None
 
+    # Provider-health harness: bypass the 60-min rel_src/rel_url result cache so every
+    # run hits providers live (mirrors what advanced_mode does, without the side effects).
+    SKIP_SOURCE_CACHE: ClassVar[bool] = False
+
+    # Provider-health harness: run every provider regardless of the per-provider
+    # `provider.<name>` enable settings (so disabled-by-default providers are still tested).
+    FORCE_ALL_PROVIDERS: ClassVar[bool] = False
+
     # Dialog window factory (class).
     SOURCE_DIALOG: ClassVar[type[SourceDialogProtocol]] = SourceDialog
 
@@ -303,6 +312,10 @@ class sources:
         self.pr_host_list: list[str] = []
         self.hq_host_list: list[str] = []
         self.sources: list[Source] = []
+        #: Per-provider scrape outcome, keyed by provider (source) name.
+        #: Populated during get_sources so the TUI / health harness can surface
+        #: failures instead of them being silently swallowed.
+        self.provider_reports: dict[str, ProviderReport] = {}
         self.test = {}
         self.lang = control.apiLanguage()["tmdb"] or "en"
         self.exts = ("avi", "mkv", "mp4", ".ts", "mpg")  # dozwolone rozszerzenia filmów
@@ -650,7 +663,7 @@ class sources:
             fflog(f'Providers disabled by rules: {", ".join(srcmod.name for srcmod in old_srcmods if srcmod not in source_mods)}')
 
         # filtrowanie po dozowlonych providerach, tzn. takich, które włączył użytkownik w ustawieniach
-        if const.dev.sources.force_all_sources:
+        if const.dev.sources.force_all_sources or self.FORCE_ALL_PROVIDERS:
             fflog('[DEV] force_all_sources: skipping provider user-settings filter')
         else:
             try:
@@ -678,7 +691,7 @@ class sources:
 
         # filtrowanie po języku, czy provider dostarcza treści w jakimkowiek akceptowalnym dla nas języku
         langs: Set[str] = set(self.getLanguage())
-        if not const.dev.sources.force_all_sources:
+        if not const.dev.sources.force_all_sources and not self.FORCE_ALL_PROVIDERS:
             source_mods = filter(lambda srcmod: set(srcmod.provider.language) & langs, source_mods)
         log_source_mods('langs')
 
@@ -689,6 +702,10 @@ class sources:
         # od tej pory `source_mods` jest listą nie generatorem, można wielokrotnie przeglądać
         source_mods = sorted(source_mods, key=lambda srcmod: srcmod.provider.priority)
         log_source_mods('sorted')
+
+        # Seed per-provider reports so the TUI / health harness see every provider
+        # that was actually run (statuses filled in as each provider finishes).
+        self.provider_reports = {srcmod.name: ProviderReport(srcmod.name) for srcmod in source_mods}
 
         # pozyskiwanie źródeł (linków) od providerów (w wątkach)
         threads: dict[Thread, SourceModule] = {}
@@ -841,9 +858,8 @@ class sources:
 
         # Main loop, wait for provider (source-module) threads to complete or timeout
         while (threads := {th: srcmod for th, srcmod in threads.items() if th.is_alive()}) and (now := monotonic()) < end_time:
-            if xbmc.Monitor().abortRequested():
-                return sys.exit()
-
+            # User cancellation (iscanceled) is the only stop signal in the TUI;
+            # the Kodi abortRequested()/sys.exit() leftover is gone.
             with suppress(AttributeError):
                 if progress_dialog.iscanceled():
                     break
@@ -999,6 +1015,11 @@ class sources:
             fflog(f'[SOURCES] Stopping {len(threads)} remaining providers: {", ".join(sorted(srcmod.name for srcmod in threads.values()))}')
             for th in threads:
                 if th.is_alive():
+                    # Provider ran past the scrape deadline — mark it so the timeout
+                    # is visible instead of looking like an empty/never-run provider.
+                    report = self.provider_reports.get(threads[th].name)
+                    if report is not None and report.status in ('pending', 'ok', 'empty'):
+                        report.status = 'timeout'
                     th.stop()
 
         elapsed = timeout - (end_time - monotonic())
@@ -1062,11 +1083,33 @@ class sources:
                 self.progress_dialog.record_status(provider_name, f"Błąd: {exc!r}", is_error=True)
             raise
 
+    def _record_provider(self, name: str, *, status: str | None = None, n_sources: int | None = None,
+                         error: BaseException | None = None, elapsed: float | None = None) -> ProviderReport:
+        """Update (creating if needed) the ProviderReport for a provider.
+
+        Safe to call from provider threads: dict get/setdefault + attribute writes
+        are cheap and only ever touch this provider's own report entry.
+        """
+        report = self.provider_reports.get(name)
+        if report is None:
+            report = ProviderReport(name)
+            self.provider_reports[name] = report
+        if error is not None:
+            report.set_error(error)
+        elif status is not None:
+            report.status = status
+        if n_sources is not None:
+            report.n_sources = n_sources
+        if elapsed is not None:
+            report.elapsed = elapsed
+        return report
+
     def getMovieSource(self, title, localtitle, aliases, year, imdb, source, call: ProviderProtocol, from_cache=False, *, ffitem: FFItem):
         fflog.debug(f'getMovieSource {source=}')
 
-        advanced_mode = settings.getString("tui.advanced_mode") == "true"
+        advanced_mode = settings.getString("tui.advanced_mode") == "true" or self.SKIP_SOURCE_CACHE
 
+        _t0 = monotonic()
         sources = []
         try:
             call.ffitem = ffitem  # XXX, tylko roboczo
@@ -1142,7 +1185,9 @@ class sources:
                                 if check_and_add_on_account_sources := getattr(call, 'check_and_add_on_account_sources', None):
                                     check_and_add_on_account_sources(sources, ffitem, source)
                             with self.lock:
-                                return self.sources.extend(sources)
+                                self.sources.extend(sources)
+                            self._record_provider(source, status='cached', n_sources=len(sources))
+                            return
                     except Exception:
                         pass
 
@@ -1197,12 +1242,15 @@ class sources:
                                 with self._with_calling_provider(call):
                                     sources = call.sources(url, self.host_list, self.pr_host_list)
                         except ThreadCanceled:
-                            pass
+                            self._record_provider(source, status='cancelled')
+                            return
                     if sources is None:
                         raise Exception()
                     # remove duplicates while preserving order
                     # it also should work:
-                    sources = list({json.dumps(src, sort_keys=True): src for src in sources}.values())
+                    # default=str: a single non-JSON-serializable meta value must not
+                    # blow up dedup and drop the whole provider batch (caught by except below).
+                    sources = list({json.dumps(src, sort_keys=True, default=str): src for src in sources}.values())
 
                     # Check if any items has unexpected keys and log them for debugging
                     for src in sources:
@@ -1214,6 +1262,7 @@ class sources:
                         sources = [Source.from_provider_dict(provider=source, ffitem=ffitem, item=it) for it in sources]
                     with self.lock:
                         self.sources.extend(sources)
+                    self._record_provider(source, status='ok' if sources else 'empty', n_sources=len(sources))
                     if hasattr(self, 'progress_dialog') and self.progress_dialog:
                         status_msg = f"OK ({len(sources)} źródeł)" if sources else "Brak źródeł"
                         self.progress_dialog.record_status(source, status_msg)
@@ -1234,10 +1283,13 @@ class sources:
                             ),
                         )
                         dbcon.commit()
-                except Exception:
-                    pass
-        except OperationalError:
-            pass
+                except Exception as exc:
+                    fflog_exc()
+                    self._record_provider(source, status='error', error=exc)
+        except OperationalError as exc:
+            self._record_provider(source, status='error', error=exc)
+        finally:
+            self._record_provider(source, elapsed=monotonic() - _t0)
 
     def getEpisodeSource(
         self,
@@ -1260,6 +1312,7 @@ class sources:
     ):
         # fflog(f'getEpisodeSource {source=}')
 
+        _t0 = monotonic()
         try:
             call.ffitem = ffitem  # XXX, tylko roboczo
             tvdb = ffitem.ids.get('tvdb')
@@ -1274,7 +1327,7 @@ class sources:
                     elif getattr(ffitem, 'anilist_id', None):
                         cache_imdb = f"anilist:{ffitem.anilist_id}"
 
-                advanced_mode = settings.getString("tui.advanced_mode") == "true"
+                advanced_mode = settings.getString("tui.advanced_mode") == "true" or self.SKIP_SOURCE_CACHE
                 if advanced_mode:
                     try:
                         dbcur.execute(
@@ -1325,7 +1378,9 @@ class sources:
                                 if check_and_add_on_account_sources := getattr(call, 'check_and_add_on_account_sources', None):
                                     check_and_add_on_account_sources(sources, ffitem, source)
                             with self.lock:
-                                return self.sources.extend(sources)
+                                self.sources.extend(sources)
+                            self._record_provider(source, status='cached', n_sources=len(sources))
+                            return
                     except Exception:
                         pass
 
@@ -1343,7 +1398,12 @@ class sources:
 
                 try:
                     if url is None and not from_cache:
-                        tvshowtitle, localtvshowtitle = title, localtitle
+                        # NOTE: do NOT reassign `tvshowtitle, localtvshowtitle = title, localtitle`.
+                        # `tvshowtitle`/`localtvshowtitle` are already the SHOW titles (passed in);
+                        # `title`/`localtitle` are the EPISODE titles. In the legacy Kodi _play path
+                        # they happened to be equal (vtag was the show's), so the reassignment was a
+                        # no-op — but in the TUI path it overwrote the show title with the episode
+                        # title, so call.tvshow() searched for the episode name and found nothing.
                         # fflog(f'call({call}).tvshow({imdb=}, {tvdb=}, {tvshowtitle=}, {localtvshowtitle=}, {aliases=}, {year=})')
                         with self._with_calling_provider(call):
                             url = call.tvshow(imdb, tvdb, tvshowtitle, localtvshowtitle, aliases, year)
@@ -1430,7 +1490,8 @@ class sources:
                     if sources is None:
                         raise Exception()
                     # remove duplicates while preserving order
-                    sources = list({json.dumps(src, sort_keys=True): src for src in sources}.values())
+                    # default=str: guard against non-JSON-serializable meta (see getMovieSource).
+                    sources = list({json.dumps(src, sort_keys=True, default=str): src for src in sources}.values())
 
                     # Check if any items has unexpected keys and log them for debugging
                     for src in sources:
@@ -1441,6 +1502,7 @@ class sources:
                     sources = [Source.from_provider_dict(provider=source, ffitem=ffitem, item=it) for it in sources]
                     with self.lock:
                         self.sources.extend(sources)
+                    self._record_provider(source, status='ok' if sources else 'empty', n_sources=len(sources))
                     if hasattr(self, 'progress_dialog') and self.progress_dialog:
                         status_msg = f"OK ({len(sources)} źródeł)" if sources else "Brak źródeł"
                         self.progress_dialog.record_status(source, status_msg)
@@ -1461,10 +1523,13 @@ class sources:
                             ),
                         )
                         dbcon.commit()
-                except Exception:
-                    pass
-        except OperationalError:
-            pass
+                except Exception as exc:
+                    fflog_exc()
+                    self._record_provider(source, status='error', error=exc)
+        except OperationalError as exc:
+            self._record_provider(source, status='error', error=exc)
+        finally:
+            self._record_provider(source, elapsed=monotonic() - _t0)
 
     def alterSources(self, url):
         fflog("alterSources")
@@ -2288,28 +2353,14 @@ class sources:
 
         except DeadLink as e:
             error_msg = str(e)
-            try:
-                with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                    lf.write(f"DEBUG: resolve_source DeadLink exception: {error_msg}\n")
-            except:
-                pass
             fflog.warning(f'Failed to resolve source: {error_msg}')
             if info:
                 control.infoDialog(f'{error_msg}', sound=False, icon='INFO')
             return
 
         except Exception as e:
-            import traceback
-            try:
-                with open("fanfilm_tui.log", "a", encoding="utf-8") as lf:
-                    lf.write(f"DEBUG: resolve_source Exception: {e}\n{traceback.format_exc()}\n")
-            except:
-                pass
             fflog_exc()
             error_info = L(32401, 'No stream available')
-            if str(e):
-                import xbmcgui
-                xbmcgui.Dialog().notification('FanFilm', f'{error_info}: {e}')
             if info:
                 # player.cancel()
                 control.infoDialog(f'{error_info}: {e}', sound=False, icon='INFO')
@@ -2526,7 +2577,7 @@ class sources:
         self.itemProperty = f"{control.plugin_id}.container.items"
         self.metaProperty = f"{control.plugin_id}.container.meta"
         self.source_mods = scan_source_modules(ffitem=ffitem)
-        if not const.dev.sources.force_all_sources:
+        if not const.dev.sources.force_all_sources and not self.FORCE_ALL_PROVIDERS:
             self.source_mods = [sm for sm in self.source_mods if settings.getBool(f"provider.{sm.name}")]
         fflog(f"getConstants scan_sources ({len(self.source_mods)})")
 
