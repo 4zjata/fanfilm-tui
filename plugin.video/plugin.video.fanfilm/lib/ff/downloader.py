@@ -839,18 +839,6 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
         return
 
     try:
-        # Pobierz właściwą odpowiedź GET do strumieniowania danych
-        print(f"DEBUG: calling getResponse for {title}")
-        resp = getResponse(url, headers, total)
-        print(f"DEBUG: getResponse returned for {title}: {resp}")
-        if not resp:
-            # Jeśli getResponse zwróci None (błąd połączenia), oznacz jako uszkodzony i zakończ
-            fflog(f"Pobieranie nie powiodło się dla '{title}': Brak odpowiedzi z serwera przy próbie GET.")
-            update(title, state="broken")
-            control.infoDialog(L(30418, "Download error"), L(30423, "Unable to connect."), icon="ERROR")
-            log_download_result(dest, title, url, headers, "BŁĄD", "Brak odpowiedzi z serwera (Response is None) podczas próby pobrania pliku przez GET.", is_season_download, is_debug_mode)
-            return
-
         authoritative_full_size = 0
         with database_connection(control.downloadsFile) as dbcon:
             dbcur = dbcon.cursor()
@@ -863,9 +851,47 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
                 insertIntoDb(title, content, "0%", total, True, "running", "", url, json.dumps(headers), dest, id_downloading)
                 authoritative_full_size = content
 
-        download_status = "broken"
-        with xbmcvfs.File(dest, "ab" if total else "wb") as f:
-            download_status = _download_chunks(resp, f, authoritative_full_size, total, title, id_downloading, dest, url, headers, is_season_download, is_debug_mode)
+        # Resilient engine: auto-resume/retry on drops + optional segmented download.
+        # Replaces the old single-shot getResponse + iter_content loop that marked a
+        # download "broken" on the first connection hiccup with no retry.
+        from .http_download import HttpDownloadEngine, DownloadConfig
+
+        cfg = DownloadConfig()
+        try:
+            seg = settings.getInt("download.segments")
+            if seg >= 1:
+                cfg.segments = seg
+        except Exception:
+            pass
+        try:
+            rc = settings.getInt("download.retry_count")
+            if rc >= 1:
+                cfg.max_retries = rc
+        except Exception:
+            pass
+
+        _last_speed = {"v": "0.00"}
+
+        def _progress_cb(done, full, speed_mbps):
+            pct = int(min(100 * done / full, 100)) if full > 0 else 0
+            _last_speed["v"] = f"{speed_mbps:.2f}"
+            update(title, f"{pct}%", done, "running", f"{speed_mbps:.2f}")
+
+        def _cancel_cb():
+            return _should_cancel_download(id_downloading, monitor)
+
+        def _retry_cb(attempt, reason):
+            fflog(f"[DOWNLOAD] {title}: retry {attempt} ({reason})")
+            update(title, state="retrying", speed="")
+
+        engine = HttpDownloadEngine(
+            url, dest, headers, authoritative_full_size,
+            progress_cb=_progress_cb, cancel_cb=_cancel_cb, retry_cb=_retry_cb,
+            config=cfg,
+        )
+        # resume: if a partial file exists, the engine picks up from its size
+        result = engine.run_segmented() if cfg.segments > 1 else engine.run()
+        download_status = result.status
 
         if download_status == "finished":
             try:

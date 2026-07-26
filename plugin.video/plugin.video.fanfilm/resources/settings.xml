@@ -2988,6 +2988,24 @@
                     </dependencies>
                     <control type="integer"/>
                 </setting>
+                <!-- Liczba równoległych połączeń na jeden plik (1 = wyłącz segmentację) -->
+                <setting id="download.segments" label="30615" help="" type="integer" parent="downloads">
+                    <level>0</level>
+                    <default>4</default>
+                    <dependencies>
+                        <dependency type="enable" setting="downloads">true</dependency>
+                    </dependencies>
+                    <control type="integer"/>
+                </setting>
+                <!-- Ile razy ponawiać pobieranie po zerwaniu połączenia -->
+                <setting id="download.retry_count" label="30616" help="" type="integer" parent="downloads">
+                    <level>0</level>
+                    <default>8</default>
+                    <dependencies>
+                        <dependency type="enable" setting="downloads">true</dependency>
+                    </dependencies>
+                    <control type="integer"/>
+                </setting>
                 <!-- L[label](30614, 'TUI Color Theme') -->
                 <setting id="theme" label="30614" help="" type="string" parent="downloads">
                     <level>0</level>
