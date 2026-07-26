@@ -63,8 +63,11 @@ class ScrapingScreen(Screen):
                             tmdb_id = mapped['tmdb_id']
                             
                     if tmdb_id:
-                        from lib.defs import MediaRef
-                        tmdb_ref = MediaRef('movie', int(tmdb_id))
+                        from lib.defs import MediaRef, VideoIds
+                        # ffid MUSI być z zakresu TMDB (100_000_000+id) — surowe
+                        # ID TMDB jest interpretowane jako Kodi DBID i get_item
+                        # zwraca None.
+                        tmdb_ref = MediaRef('movie', VideoIds.ffid_from_tmdb_id(int(tmdb_id)))
                         real_ffitem = ffinfo.get_item(tmdb_ref)
                         if real_ffitem:
                             ffitem = real_ffitem
@@ -72,8 +75,11 @@ class ScrapingScreen(Screen):
                     resolved = resolve_anilist_to_tmdb(ffitem.anilist_id, ffitem.episode)
                     if resolved:
                         tmdb_id, tmdb_season, tmdb_episode, resolved_title = resolved
-                        from lib.defs import MediaRef
-                        tmdb_ref = MediaRef('episode', tmdb_id, season=tmdb_season, episode=tmdb_episode)
+                        from lib.defs import MediaRef, VideoIds
+                        # Odcinek = ('show', FFID_SERIALU, season, episode) —
+                        # typ 'episode' jest zdenormalizowany (ffid odcinka).
+                        tmdb_ref = MediaRef('show', VideoIds.ffid_from_tmdb_id(int(tmdb_id)),
+                                            season=tmdb_season, episode=tmdb_episode)
                         real_ffitem = ffinfo.get_item(tmdb_ref)
                         if real_ffitem:
                             ffitem = real_ffitem
@@ -84,9 +90,19 @@ class ScrapingScreen(Screen):
                 ffitem = self.item
             
             if getattr(self.item, 'is_anilist', False):
+                # is_anime() wymaga keyworda 'anime'; '210024' = TMDB keyword id.
                 ffitem.keywords = ['anime', '210024']
                 if getattr(ffitem, 'show_item', None):
                     ffitem.show_item.keywords = ['anime', '210024']
+                # Rozwiązany ffitem TMDB nie ma tożsamości AniList/MAL — bez jej
+                # przeniesienia natywna ścieżka providerów (docchi po mal_id,
+                # seadex po anilist_id) nigdy się nie uruchamia.
+                for attr in ('mal_id', 'anilist_id', 'is_anilist'):
+                    value = getattr(self.item, attr, None)
+                    if value is not None:
+                        setattr(ffitem, attr, value)
+                        if getattr(ffitem, 'show_item', None) is not None and ffitem.show_item is not ffitem:
+                            setattr(ffitem.show_item, attr, value)
                 
             vtag = ffitem.getVideoInfoTag()
             itype = 'show' if (ffitem.ref.is_episode or ffitem.ref.is_show) else 'movie'
@@ -126,19 +142,20 @@ class ScrapingScreen(Screen):
                 'ffitem': ffitem,
             }
             
-            with open("fanfilm_tui.log", "a", encoding="utf-8") as f:
-                f.write(f"SCRAPING QUERY: title='{query['title']}' localtitle='{query['localtitle']}' "
-                             f"tvshowtitle='{query['tvshowtitle']}' season={query['season']} "
-                             f"episode={query['episode']} imdb={query['imdb']} tmdb={query['tmdb']} year={query['year']}\n")
-            
+            from lib.ff.log_utils import fflog
+            fflog(f"SCRAPING QUERY: title={query['title']!r} localtitle={query['localtitle']!r} "
+                  f"tvshowtitle={query['tvshowtitle']!r} season={query['season']} "
+                  f"episode={query['episode']} imdb={query['imdb']} tmdb={query['tmdb']} year={query['year']}")
+
+
             sf = sources()
             sf.getConstants(ffitem=ffitem)
             found = sf.get_sources(**query, progress_dialog=self.dialog)
             self.app.call_from_thread(self.scraping_finished, sf, found)
         except Exception as e:
             import traceback
-            with open("fanfilm_tui.log", "a", encoding="utf-8") as f:
-                f.write(f"Exception during scraping: {e}\n{traceback.format_exc()}\n")
+            from lib.ff.log_utils import fflog
+            fflog(f"Exception during scraping: {e}\n{traceback.format_exc()}")
             self.app.call_from_thread(self.scraping_finished, None, [])
 
     def update_ui(self):

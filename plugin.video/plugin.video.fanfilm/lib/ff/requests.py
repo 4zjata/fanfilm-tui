@@ -253,9 +253,14 @@ def netcache_backend(cache: CacheArg = None, expire_after: ExpirationTime = None
             return None, None, 0, True, None
     elif const.core.netcache.backend == 'filesystem':
         from requests_cache.backends.filesystem import FileCache
+        # maximum_cache_bytes wolno przekazać tylko przy realnym limicie —
+        # FileCache wybiera LimitedFileDict po samej OBECNOŚCI kwargu,
+        # a limit 0 ("bez limitu") wywala ValueError w jego walidacji.
+        _fc_kwargs = {}
+        if (size_limit := netcache.size_limit_in_bytes()):
+            _fc_kwargs['maximum_cache_bytes'] = size_limit
         backend = FileCache(cache_name=cache_name, expire_after=expire_after, decode_content=False,
-                            maximum_cache_bytes=netcache.size_limit_in_bytes(),
-                            serializer=serializer, readonly=readonly)
+                            serializer=serializer, readonly=readonly, **_fc_kwargs)
     elif const.core.netcache.backend == 'redis':
         from requests_cache.backends.redis import RedisCache
         backend = RedisCache(namespace=cache_name, expire_after=expire_after,

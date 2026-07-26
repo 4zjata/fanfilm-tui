@@ -1,3 +1,0 @@
-resolve_anilist_to_tmdb returned: (42509, 1, 1, 'Odcinek 1')
-Creating MediaRef: show/42509/1/1
-Got None from ffinfo.get_item
