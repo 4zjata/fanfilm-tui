@@ -4,7 +4,7 @@
 > Po przeczytaniu tego pliku masz model mentalny całości i wiesz, gdzie czego szukać.
 > Deep-dive'y (ładuj tylko gdy potrzebujesz danego podsystemu):
 > - [`scraping-and-resolve.md`](scraping-and-resolve.md) — jak znajdowane i rozwiązywane są źródła (serce projektu)
-> - [`adding-a-provider.md`](adding-a-provider.md) — **playbook: dodaj nowe źródło** (user daje link → jak napisać providera)
+> - [`adding-a-provider.md`](adding-a-provider.md) — **playbook: dodaj nowe źródło** (user daje link → jak napisać providera); §10 = **dodanie resolvera hosta** (plugin resolveurl, gdy mpv mówi „Unsupported URL")
 > - [`downloading-and-streaming.md`](downloading-and-streaming.md) — pobieranie i odtwarzanie
 > - [`tui-and-flows.md`](tui-and-flows.md) — ekrany TUI i przepływy użytkownika
 >

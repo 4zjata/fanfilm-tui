@@ -4,6 +4,11 @@
 > Ten plik + [`scraping-and-resolve.md`](scraping-and-resolve.md) wystarczą, żeby napisać providera
 > od zera. Nie musisz czytać całego kodu — czytaj wskazane pliki-wzorce.
 >
+> **Dwa różne zadania** (nie myl):
+> - **Provider** (§1–9) — znajduje źródła dla tytułu (scraper serwisu).
+> - **Resolver hosta** (§10) — zamienia embed konkretnego hosta na grywalny m3u8/mp4 (plugin resolveurl).
+>   Objaw, że go brakuje: `mpv: [ytdl_hook] Unsupported URL: https://<host>/e/<id>`.
+>
 > **Złota zasada:** znajdź istniejącego providera o podobnym typie serwisu i **skopiuj wzorzec**.
 > Nie wymyślaj od nowa. Tabela wzorców w §2.
 
@@ -236,3 +241,83 @@ ustaw w `settings.xml`/`tui/app.py::setup_settings`.
 - ❌ Dopasowanie po surowym tytule — użyj `cleantitle` + rok + id.
 - ❌ Zwracanie martwych/niepełnych URL bez `://` — `sources_with_links()` je odsieje, ale lepiej nie generować.
 - ❌ Import resolvera z `lib.resolvers.cloudnestra/swish` (to layout upstream) — u nas `lib.ff.resolve_utils`.
+
+---
+
+## 10. Dodanie resolvera hosta (plugin resolveurl)
+
+To **inny przypadek** niż provider. Provider znajduje źródła; **resolver** zamienia link embeda
+konkretnego hosta na grywalny strumień (m3u8/mp4). Potrzebujesz go, gdy provider zwraca embed hosta,
+którego **resolveurl nie zna** — wtedy surowy URL leci do mpv i dostajesz:
+
+```
+[ytdl_hook] ERROR: Unsupported URL: https://<host>/e/<id>
+Failed to recognize file format.
+```
+
+### Jak to jest spięte
+`resolve_source` (`lib/ff/sources.py`) po `provider.resolve()` (często pass-through) woła dla źródeł
+nie-`direct`: `resolveurl.HostedMediaFile(url).resolve()`. Jeśli **żaden plugin nie pasuje** →
+`valid_url()==False` → URL przechodzi bez zmian → player go nie rozumie. Dodanie pluginu do
+`lib/3rd/resolveurl/plugins/` sprawia, że host rozwiązuje się **dla każdego providera** (auto-discovery
+skanuje katalog — nic nie trzeba rejestrować).
+
+### Recon: skąd player bierze strumień
+Pobierz stronę embeda i znajdź URL strumienia. Typowe warianty:
+- **Bezpośrednio w HTML/JS** (m3u8/mp4 w `sources:[...]`, `file:"..."`) → regex.
+- **Payload Next.js (RSC)** — `self.__next_f.push([1,"...\"src\":\"/hls/<id>/master.m3u8\"..."])`
+  (przykład: **vidneo**). Ścieżka bywa escapowana — szukaj wprost wzorca ścieżki.
+- **Spakowany JS** (`eval(function(p,a,c,k,e,d)...)` / JuicyCodes) → rozpakuj (`helpers.unpack` w resolveurl).
+- **API playera** (`/api/.../getSources?id=...`, często megacloud/vidcloud clone, zaszyfrowane) →
+  odwzoruj żądanie; wzorzec deszyfrowania: `resolve_utils.resolve_megacloud`, plugin `abyss.py`.
+- Gdy nic nie widać w HTML — **przechwyć ruch przeglądarką** (Playwright: `page.on("response", ...)`,
+  klik play, filtruj `.m3u8`/`getSources`/`/api/`). Tak zdiagnozowano vidneo.
+
+### Szkielet pluginu (`lib/3rd/resolveurl/plugins/<host>.py`)
+```python
+import re
+from resolveurl.lib import helpers
+from resolveurl import common
+from resolveurl.resolver import ResolveUrl, ResolverError
+
+class NowyHostResolver(ResolveUrl):
+    name = 'NowyHost'
+    domains = ['nowyhost.cc']
+    pattern = r'(?://|\.)(nowyhost\.cc)/(?:e/)?([0-9a-zA-Z]+)'   # → (host, media_id)
+
+    def get_media_url(self, host, media_id):
+        web_url = self.get_url(host, media_id)
+        headers = {'User-Agent': common.RAND_UA, 'Referer': 'https://nowyhost.cc/'}
+        html = self.net.http_GET(web_url, headers=headers).content
+        m = re.search(r'(/hls/[a-zA-Z0-9]+/master\.m3u8)', html)   # dopasuj do swojego recon
+        if m:
+            return 'https://nowyhost.cc' + m.group(1) + helpers.append_headers(headers)
+        raise ResolverError('NowyHost: nie znaleziono strumienia')
+
+    def get_url(self, host, media_id):
+        return self._default_get_url(host, media_id, template='https://{host}/e/{media_id}')
+```
+
+Reguły:
+- `pattern` musi łapać URL, który zwraca provider (grupa 1 = host, grupa 2 = media_id).
+- `get_url` odtwarza URL embeda z (host, media_id).
+- `get_media_url` pobiera stronę (`self.net.http_GET(url, headers).content` = str), wyciąga strumień,
+  zwraca `url + helpers.append_headers(headers)` (nagłówki potrzebne przez CDN). `raise ResolverError`
+  gdy nie ma. Do rozpakowania spakowanego JS: `helpers.unpack(...)`.
+- Prosty wzorzec (host, którego resolveurl domyślnie obsługuje szablonem) = dziedzicz po
+  `ResolveGeneric` i nadpisz tylko `get_url` (przykład: `plugins/buzz.py`).
+
+### Weryfikacja
+```python
+import resolveurl
+hmf = resolveurl.HostedMediaFile(url="https://nowyhost.cc/e/<id>", include_disabled=True, include_universal=False)
+assert hmf.valid_url()          # plugin dopasowany
+print(hmf.resolve())            # → grywalny m3u8/mp4 (+|nagłówki)
+```
+Potem sprawdź, że zwrócony URL jest osiągalny (HTTP 200/206) i że smoke resolveurl przechodzi:
+`.venv/bin/python -m pytest tests/test_resolveurl_smoke.py -q`.
+
+### Przykład z życia: `vidneo.cc`
+Gotowy plugin: `lib/3rd/resolveurl/plugins/vidneo.py`. Next.js embed → HLS master w RSC
+(`"src":"/hls/<id>/master.m3u8"`) → zwraca `https://vidneo.cc/hls/<id>/master.m3u8|User-Agent&Referer`.
+Dodany, bo obejrzyj.to serwuje linki vidneo, a mpv nie umiał ich odtworzyć.
