@@ -27,7 +27,6 @@ from .control import dataPath as DATA_PATH
 from .tmdb import Tmdb, tmdb
 from .control import max_thread_workers
 from ..indexers.defs import VideoIds
-from ..windows.site_auth import SiteAuthWindow
 from ..service.client import service_client
 from .log_utils import fflog, fflog_exc
 from .debug import logtime
@@ -123,6 +122,7 @@ class Trakt(TraktApi):
         qrcode = segno.make(verification_url)
         qrcode.save(str(icon), scale=const.trakt.auth.qrcode.size)
         self.auth_qrcode_path = icon
+        from ..windows.site_auth import SiteAuthWindow  # Kodi GUI (usunięte) — tylko interaktywna autoryzacja
         self.progress_dialog = SiteAuthWindow(code=user_code, url=verification_url, icon=icon, modal=False,
                                               title=L(30117, '[B]Authorize Trakt[/B]'))
         self.progress_dialog.doModal()  # this dialog is modeless (!)

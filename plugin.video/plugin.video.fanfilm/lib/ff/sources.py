@@ -31,7 +31,7 @@ from enum import Enum, IntEnum
 from html import unescape
 from pathlib import Path
 from sqlite3 import dbapi2 as database, Cursor as SqlCursor, OperationalError
-from typing import Union, Any, Dict, List, Set, Sequence, Iterable, Iterator, Tuple, ClassVar, TYPE_CHECKING
+from typing import Union, Any, Dict, List, Optional, Set, Sequence, Iterable, Iterator, Tuple, ClassVar, TYPE_CHECKING
 from typing_extensions import TypedDict, NotRequired, Unpack, Protocol, Literal, TypeAlias
 from urllib.parse import parse_qsl, quote_plus, unquote
 from attrs import evolve
@@ -46,7 +46,6 @@ from ..ff import (
     debrid,
     source_utils,
 )
-from ..windows.sources import SourceDialog, RescanSources, EditDialog
 from .info import ffinfo
 from .item import FFItem
 from .types import EllipsisType
@@ -163,6 +162,40 @@ class SourceDialogProtocol(Protocol):
     def destroy(self) -> None: ...
     def update(self, percent: int, message: str = '', *, providers: Sequence[str] | None = None) -> None: ...
     def iscanceled(self) -> bool: ...
+
+
+class RescanSources(Exception):
+    """Force rescan sources again. (Przeniesione z usuniętego lib/windows/sources.py.)"""
+
+    def __init__(self, *, query: Optional['SourceSearchQuery']) -> None:
+        super().__init__()
+        self.query: Optional['SourceSearchQuery'] = query
+
+
+class _NoSourceDialog:
+    """Zaślepka okna źródeł Kodi (lib/windows usunięte).
+
+    Interaktywny przepływ `sources().play()` istniał tylko w Kodi; TUI używa
+    bezpośrednio `get_sources()` + `resolve_source()` z własnymi ekranami.
+    Frontend może podstawić własną implementację przez `sources.SOURCE_DIALOG`.
+    """
+
+    def __new__(cls, *args, **kwargs):
+        raise NotImplementedError(
+            'Kodi SourceDialog has been removed; use get_sources()/resolve_source() '
+            'or register a SOURCE_DIALOG implementation'
+        )
+
+
+class _NoEditDialog:
+    """Zaślepka okna edycji zapytania (lib/windows usunięte)."""
+
+    def __new__(cls, *args, **kwargs):
+        raise NotImplementedError('Kodi EditDialog has been removed')
+
+
+SourceDialog = _NoSourceDialog
+EditDialog = _NoEditDialog
 
 
 class GetSourcesKwargs(TypedDict):

@@ -383,7 +383,11 @@ def rate_media(item: FFRef,
     from concurrent.futures import ThreadPoolExecutor
     from .control import max_thread_workers
     from .item import FFItem
-    from ..windows.ratings import RatingsDialog
+    try:
+        from ..windows.ratings import RatingsDialog
+    except ImportError:  # Kodi GUI usunięte — brak okna ocen poza Kodi
+        fflog('RatingsDialog unavailable (Kodi GUI removed)')
+        return False
     # No rating services enabled.
     # services = enabled_rating_services(setting=f'{{service}}.rate_after_watch.{item.ref.real_type}')
     services = enabled_rating_services(action=action, setting=setting, ref=item)

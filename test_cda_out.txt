@@ -1,0 +1,2 @@
+show_dict: {'title': 'Steins;Gate', 'local_title': 'Steins;Gate', 'aliases': [], 'year': 2011, 'tmdb': None}
+urls: []
