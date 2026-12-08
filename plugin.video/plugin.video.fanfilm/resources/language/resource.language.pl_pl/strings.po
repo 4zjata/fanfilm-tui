@@ -818,10 +818,6 @@ msgctxt "#32812"
 msgid "criterion 4"
 msgstr "kryterium 4"
 
-msgctxt "#32814"
-msgid "Library collection update settings"
-msgstr "Ustawienia aktualizacji biblioteki z kolekcji"
-
 msgctxt "#32816"
 msgid "Max number of python threads"
 msgstr "Maksymalna liczba wątków Pythona"
@@ -1866,18 +1862,6 @@ msgctxt "#30313"
 msgid "InputStream Helper Settings"
 msgstr "Ustawienia InputStream Helper"
 
-msgctxt "#30314"
-msgid "Update Trakt collection"
-msgstr "Aktualizuj kolekcję Trakt"
-
-msgctxt "#30315"
-msgid "Update TMDB collection"
-msgstr "Aktualizuj kolekcję TMDB"
-
-msgctxt "#30350"
-msgid "Update IMdb collection"
-msgstr "Aktualizuj kolekcję IMdb"
-
 msgctxt "#30353"
 msgid "User agent"
 msgstr "User agent"
@@ -2518,10 +2502,6 @@ msgctxt "#30510"
 msgid "Show anime category in main menu"
 msgstr "Pokaż kategorię anime w głównym menu"
 
-msgctxt "#30511"
-msgid "Desu-online"
-msgstr "Desu-online"
-
 msgctxt "#30512"
 msgid "Docchi"
 msgstr "Docchi"
@@ -2625,14 +2605,6 @@ msgstr "Przygotowywanie źródeł..."
 msgctxt "#30537"
 msgid "Episode groups"
 msgstr "Grupy odcinków"
-
-msgctxt "#30538"
-msgid "Update MDBList collection"
-msgstr "Aktualizuj kolekcję MDBlist"
-
-msgctxt "#30539"
-msgid "Update Own Favorites"
-msgstr "Aktualizuj własne ulubione"
 
 msgctxt "#30540"
 msgid "– none –"
@@ -3034,14 +3006,178 @@ msgctxt "#30624"
 msgid "StreamIMDB"
 msgstr "StreamIMDB"
 
-msgctxt "#30625"
-msgid "Vidzee"
-msgstr "Vidzee"
+msgctxt "#30629"
+msgid "Show changelog after update"
+msgstr "Pokaż dziennik zmian po auktualizacji"
 
-msgctxt "#30626"
-msgid "VixSrc"
-msgstr "VixSrc"
+msgctxt "#30630"
+msgid "IMDb"
+msgstr "IMDb"
 
-msgctxt "#30627"
-msgid "VidLink"
-msgstr "VidLink"
+msgctxt "#30631"
+msgid "You can disable this notification in Settings -> Maintenance."
+msgstr "To powiadomienie możesz wyłączyć w Ustawieniach -> Konserwacja."
+
+msgctxt "#30632"
+msgid "Titles"
+msgstr "Tytuły"
+
+msgctxt "#30633"
+msgid "People"
+msgstr "Ludzie"
+
+msgctxt "#30634"
+msgid "Changelog"
+msgstr "Dziennik zmian"
+
+msgctxt "#30635"
+msgid "Trakt Featured"
+msgstr "Proponowane Trakt"
+
+msgctxt "#30636"
+msgid "Trakt History"
+msgstr "Historia Trakt"
+
+msgctxt "#30637"
+msgid "Trakt Rated"
+msgstr "Oceny Trakt"
+
+msgctxt "#30638"
+msgid "Trakt Progress"
+msgstr "Postęp Trakt"
+
+msgctxt "#30639"
+msgid "Trakt Calendarium"
+msgstr "Kalendarium Trakt"
+
+msgctxt "#30640"
+msgid "Next episodes"
+msgstr "Następne odcinki"
+
+msgctxt "#30199"
+msgid "Vixsrc"
+msgstr "Vixsrc"
+
+msgctxt "#30294"
+msgid "GB7"
+msgstr "GB7"
+
+msgctxt "#30520"
+msgid "Lycoris Cafe"
+msgstr "Lycoris Cafe"
+
+msgctxt "#30596"
+msgid "Megacloudx"
+msgstr "Megacloudx"
+
+msgctxt "#30597"
+msgid "Vidcore"
+msgstr "Vidcore"
+
+msgctxt "#30598"
+msgid "SerialeVIP"
+msgstr "SerialeVIP"
+
+msgctxt "#30614"
+msgid "Vaplayer"
+msgstr "Vaplayer"
+
+msgctxt "#30601"
+msgid "MaxVOD.tv"
+msgstr "MaxVOD.tv"
+
+msgctxt "#30603"
+msgid "NetMirror OTP code"
+msgstr "NetMirror OTP kod"
+
+msgctxt "#30615"
+msgid "Get a fresh code from netmirror.gg/tv (valid a few minutes) and paste it here if sources stop working - the site occasionally blocks automatic fetching."
+msgstr "Pobierz nowy kod z netmirror.gg/tv (ważny przez kilka minut) i wklej go tutaj jeśli źródła przestaną działać – serwis czasami blokuje automatyczne pobieranie."
+
+msgctxt "#30616"
+msgid "Novahd"
+msgstr "Novahd"
+
+msgctxt "#30617"
+msgid "MioroSubs"
+msgstr "MioroSubs"
+
+msgctxt "#30641"
+msgid "KissKH"
+msgstr "KissKH"
+
+msgctxt "#30642"
+msgid "Pairing successful."
+msgstr "Sparowano pomyślnie"
+
+msgctxt "#30643"
+msgid "NetMirror: Enter OTP code"
+msgstr "NetMirror: Wpisz kod OTP"
+
+msgctxt "#30543"
+msgid "4KHDHub"
+msgstr "4KHDHub"
+
+msgctxt "#30602"
+msgid "FluxTV"
+msgstr "FluxTV"
+
+msgctxt "#30611"
+msgid "MovieBox"
+msgstr "MovieBox"
+
+msgctxt "#30644"
+msgid "RiveStream"
+msgstr "RiveStream"
+
+msgctxt "#30645"
+msgid "CineSU"
+msgstr "CineSU"
+
+msgctxt "#30646"
+msgid "Select lists to sync to library"
+msgstr "Wybierz listy do synchronizacji z biblioteką"
+
+msgctxt "#30647"
+msgid "IMDb Rated"
+msgstr "Ocenione IMDb"
+
+msgctxt "#30648"
+msgid "Preview selected lists"
+msgstr "Podgląd wybranych list"
+
+msgctxt "#30649"
+msgid "Update selected lists"
+msgstr "Aktualizuj wybrane listy"
+
+msgctxt "#30650"
+msgid "{title} - selected {selected} of {total}"
+msgstr "{title} - wybrano {selected} z {total}"
+
+msgctxt "#30651"
+msgid "other"
+msgstr "Inne"
+
+msgctxt "#30652"
+msgid "Sync started..."
+msgstr "Rozpoczęto synchronizację..."
+
+msgctxt "#32848"
+msgid "Refresh cookies"
+msgstr "Odśwież ciasteczka"
+
+msgctxt "#32849"
+msgid "Login failed"
+msgstr "Błąd logowania"
+
+msgctxt "#32850"
+msgid "Refresh the OTP code in settings."
+msgstr "Odśwież kod OTP w ustawieniach."
+
+msgctxt "#30314"
+msgid "No login credentials - check settings"
+msgstr "Brak danych logowania - sprawdź ustawienia"
+
+msgctxt "#30315"
+msgid "Filmu"
+msgstr "Filmu"

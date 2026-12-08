@@ -813,8 +813,6 @@ class Expr:
     # TODO: add more operators, like +, -, *, ...
 
     def __invert__(self):
-        if self.on:
-            other = self._rel(other)
         return NOT(self)
 
     def __and__(self, other: Any) -> 'Expr':

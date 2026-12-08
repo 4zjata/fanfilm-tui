@@ -1,28 +1,21 @@
 // ==UserScript==
 // @name         FanFilm
 // @namespace    http://tampermonkey.net/
-// @version      0.1.20260530.0
+// @version      0.2.20261115.1
 // @description  Web service
 // @author       kpl-team
-// @match        *://cda-hd.cc/*
-// @match        *://*.cda-hd.cc/*
-// @match        *://zaluknij.cc/*
-// @match        *://*.zaluknij.cc/*
-// @match        *://vidlink.pro/*
-// @match        *://*.vidlink.pro/*
-// @match        *://storm.vodvidl.site/*
-// @match        *://*.storm.vodvidl.site/*
-// @match        *://megacloud.live/*
-// @match        *://*.megacloud.live/*
-// @match        *://obejrzyj.to/*
-// @match        *://*.obejrzyj.to/*
-// @match        *://filmyonline.cc/*
-// @match        *://*.filmyonline.cc/*
-// @include      http*://ekino*.*/*
-// @include      http*://net*.cc/*
+// @match        http*://imdb.com/*
+// @match        http*://*.imdb.com/*
+// @match        http*://cda-hd.cc/*
+// @match        http*://zaluknij.cc/*
+// @match        http*://filmyonline.cc/*
+// @match        http*://netmirror.gg/tv*
+// @match        http*://p.111477.xyz/*
 // @icon         https://raw.githubusercontent.com/fanfilm-pl/repository.fanfilm/refs/heads/main/favicon.png
-// @downloadURL  https://raw.githubusercontent.com/fanfilm-pl/repository.fanfilm/refs/heads/main/fanfilm.user.js
-// @updateURL    https://raw.githubusercontent.com/fanfilm-pl/repository.fanfilm/refs/heads/main/fanfilm.user.js
+// @downloadURL  __FANFILM_BASE_URL__/mod/fanfilm.user.js
+// @updateURL    __FANFILM_BASE_URL__/mod/fanfilm.user.js
+// @connect      127.0.0.1
+// @connect      localhost
 // @grant        GM.xmlHttpRequest
 // @grant        GM.cookie
 // @grant        GM_getValue
@@ -30,6 +23,28 @@
 // ==/UserScript==
 
 const fanfilmDefaultPort = 8663;
+const fanfilmAuthToken = "__FANFILM_AUTH_TOKEN__";
+
+function fanfilmRequest(options) {
+    const onload = options.onload;
+    const onerror = options.onerror;
+    return GM.xmlHttpRequest({
+        ...options,
+        timeout: 15000,
+        headers: {...options.headers, "Authorization": "Bearer " + fanfilmAuthToken},
+        onload(response) {
+            if (response.status < 200 || response.status >= 300) {
+                if (onerror) onerror({status: response.status});
+                return;
+            }
+            if (onload) onload(response);
+        },
+        ontimeout() {
+            if (onerror) onerror({status: 0});
+        },
+    });
+}
+
 var fanfilmRoot;
 var fanfilmMessageTimer = null;
 var fanfilmSendTimer = null;
@@ -77,7 +92,9 @@ function fanfilmHosts()
         if (!host.includes(":")) {
             host = `${host}:${fanfilmDefaultPort}`
         }
-        hosts.push(host);
+        if (['127.0.0.1', 'localhost'].includes(host.split(':')[0])) {
+            hosts.push(host);
+        }
     }
     return hosts;
 }
@@ -155,63 +172,78 @@ function fanfilmLoadSites(host) {
 
 async function fanfilmCookies(options)
 {
-    let cookies = [];
-    let queryUrl = "https://" + location.hostname + "/";
-    
-    let tryQueries = [
-        { url: queryUrl, partitionKey: { topLevelSite: queryUrl } },
-        { url: queryUrl, partitionKey: {} },
-        { url: queryUrl },
-        { domain: location.hostname, partitionKey: { topLevelSite: queryUrl } },
-        { domain: location.hostname, partitionKey: {} },
-        { domain: location.hostname },
-        { partitionKey: {} },
-        {}
-    ];
-
-    for (let q of tryQueries) {
-        try {
-            let res = await GM.cookie.list(q);
-            if (res && res.length > 0) {
-                // Sprawdzamy czy mamy cf_clearance, jeśli tak to przerywamy
-                let hasCf = res.some(c => c.name === 'cf_clearance');
-                cookies = res;
-                if (hasCf) {
-                    console.log("[FanFilm] Pobrane cookies (z cf_clearance) zapytaniem:", q);
-                    break;
-                }
-            }
-        } catch (e) {
-            console.warn("[FanFilm] Błąd GM.cookie.list dla zapytania:", q, e);
-        }
-    }
-
-    if (!cookies || cookies.length === 0 || !cookies.some(c => c.name === 'cf_clearance')) {
-        if (document.cookie) {
-            let docCookies = document.cookie.split(';').map(c => {
-                let parts = c.split('=');
-                return {
-                    name: parts[0].trim(),
-                    value: parts.slice(1).join('=').trim()
-                };
-            });
-            if (docCookies.length > 0) {
-                cookies = docCookies;
-                console.log("[FanFilm] Fallback do document.cookie:", cookies);
-            }
-        }
-    }
-
+    // Pobranie cookies
+    let cookies = await GM.cookie.list({url: location.hostname, partitionKey: {}});
     if (!options) {
-        options = {};
+        options = {}
     }
     let data = {
         host: location.hostname,
         user_agent: navigator.userAgent,
-        cookies: cookies || [],
+        cookies: cookies,
     };
-    console.log("[FanFilm] Zebrane dane cookies:", cookies);
-    return data;
+    // console.log("[FanFilm] Zebrane dane:", data);
+    return data
+}
+
+// __NEXT_DATA__ ma prawdziwe id (`ur#######`) - adres `p.xxxxxxxx` z paska to tylko kosmetyka,
+// której nie przyjmuje API.
+function fanfilmExtractImdbUser()
+{
+    if (!location.hostname.endsWith('imdb.com')) {
+        return null;
+    }
+    try {
+        const el = document.getElementById('__NEXT_DATA__');
+        const pageProps = el && JSON.parse(el.textContent)?.props?.pageProps;
+        const id = pageProps?.userId;
+        if (!/^ur\d+$/.test(id)) {
+            return null;
+        }
+        const nick = pageProps?.userNickName?.value || id;
+        return {id, nick};
+    } catch (e) {
+        return null;
+    }
+}
+
+// Leci przez /cookies (jak reszta ciasteczek) na każdą skonfigurowaną instancję Kodi - tam,
+// zgodnie z const.py (web_server.cookies['www.imdb.com'][':imdb_user_id']), id jest dopisywane
+// do imdb.user (append), nigdy nie nadpisuje - to pole może już mieć innych userów.
+async function fanfilmAddImdbUser(urId)
+{
+    const hosts = fanfilmHosts();
+    if (!hosts.length) {
+        fanfilmMessage('error', '❌ Brak skonfigurowanego hosta!');
+        return;
+    }
+    // Pełny fanfilmCookies() (nie tylko {host, imdb_user_id}!) - inaczej pusta lista ciasteczek
+    // wyzerowałaby przy okazji imdb.at-main (ten sam wpis 'www.imdb.com' obsługuje oba pola).
+    const data = JSON.stringify({...await fanfilmCookies(), imdb_user_id: urId});
+    const send = (host) => new Promise((resolve, reject) => {
+        fanfilmRequest({
+            method: "POST",
+            url: `http://${host}/cookies`,
+            data: data,
+            headers: {"Content-Type": "application/json;charset=UTF-8"},
+            onload: resolve,
+            onerror: reject,
+        });
+    });
+    const results = await Promise.allSettled(hosts.map(send));
+    results.forEach((r, i) => {
+        if (r.status === 'rejected') {
+            console.error(`[FanFilm] Błąd dodawania imdb.user (${hosts[i]}):`, r.reason);
+        }
+    });
+    const errors = results.filter(r => r.status === 'rejected').length;
+    if (errors === hosts.length) {
+        fanfilmMessage('error', '❌ Błąd wysyłania!');
+    } else if (errors > 0) {
+        fanfilmMessage('partial', `⚠️ Wysłano: ${hosts.length - errors}/${hosts.length}`);
+    } else {
+        fanfilmMessage('success', '✅ Wysłano');
+    }
 }
 
 async function fanfilmSendOne(host, options)
@@ -239,8 +271,8 @@ async function fanfilmSendOne(host, options)
 
     // Post cookies to FanFilm plugin
     let data = { ...cookies, forced_by_user: options.forced_by_user ? true : false};
-    console.log(`[FanFilm] Wysyłanie do serwera ${host}:`, data);
-    GM.xmlHttpRequest({
+
+    fanfilmRequest({
         method: "POST",
         url: `http://${host}/cookies`,
         data: JSON.stringify(data),
@@ -262,7 +294,7 @@ async function fanfilmSendOne(host, options)
             GM_setValue('ff_sites', sites);
         },
         onerror: function(err) {
-            console.error(`Błąd wysyłania do ${host}:`, err);
+            console.error(`Błąd wysyłania do ${host}`);
 
             fanfilmSendResults[host] = 'error';
             fanfilmUpdateStatus();
@@ -298,6 +330,51 @@ async function fanfilmSendToAll(options)
 
     for(const host of hosts) {
         fanfilmSendOne(host, options);
+    }
+}
+
+// netmirror.gg/tv publishes the bypass OTP code as `const otp = [d,d,d,d,d,d]`
+// (plus a commented-out all-zero placeholder before it) - see netmirror.py's
+// _fetch_otp_code, which this mirrors so the addon doesn't have to scrape the
+// page itself when Cloudflare blocks it. Rides the same /cookies flow as
+// cda-hd/zaluknij/filmyonline (const.tune.service.web_server.cookies) - the
+// code just goes along as a fake "cookie" named otp_code.
+function fanfilmUpdateNetmirrorOtp()
+{
+    const text = Array.from(document.scripts).map(s => s.textContent).join('\n');
+    const matches = [...text.matchAll(/const\s+otp\s*=\s*\[([\d,\s]+)\]/g)];
+    const digits = matches.length && matches[matches.length - 1][1].match(/\d/g);
+    if (!digits) {
+        return false;
+    }
+    // The code redeems into a single-session usertoken - sending it to every
+    // configured host would just have them race to kick each other's session,
+    // so only the first (primary) target gets it.
+    const host = fanfilmHosts()[0];
+    if (!host) {
+        return false;
+    }
+    const data = {host: 'netmirror.gg', cookies: [{name: 'otp_code', value: digits.join('')}]};
+    fanfilmRequest({
+        method: "POST",
+        url: `http://${host}/cookies`,
+        data: JSON.stringify(data),
+        headers: {"Content-Type": "application/json;charset=UTF-8"},
+        onload: () => fanfilmMessage('success', '✅ Wysłano'),
+        onerror: () => fanfilmMessage('error', '❌ Błąd wysyłania!'),
+    });
+    return true;
+}
+
+// Kod bywa doklejany do strony z opóźnieniem (zasoby, Cloudflare), więc zamiast
+// jednorazowego sprawdzenia po stałym czasie - odpytujemy aż się pojawi.
+async function fanfilmWaitForNetmirrorOtp(maxAttempts = 20, interval = 500)
+{
+    for (let i = 0; i < maxAttempts; i++) {
+        if (fanfilmUpdateNetmirrorOtp()) {
+            return;
+        }
+        await sleep(interval);
     }
 }
 
@@ -444,6 +521,9 @@ async function fanfilmUpdate(options)
             Domyślny port: ${fanfilmDefaultPort}.
           </div>
           <button id="ff-send">Wyślij</button>
+          <div id="ff-imdb-user" style="display:none; margin-top:8px;">
+            <button id="ff-imdb-user-add"></button>
+          </div>
           <div id="ff-status"></div>
         </div>
       </div>
@@ -456,6 +536,15 @@ async function fanfilmUpdate(options)
     const ffInput = fanfilmRoot.getElementById("ff-ip");
     const ffSend = fanfilmRoot.getElementById("ff-send");
     const ffStatus = fanfilmRoot.getElementById("ff-status");
+    const ffImdbUser = fanfilmRoot.getElementById("ff-imdb-user");
+    const ffImdbUserAdd = fanfilmRoot.getElementById("ff-imdb-user-add");
+
+    const imdbUser = fanfilmExtractImdbUser();
+    if (imdbUser) {
+        ffImdbUserAdd.textContent = `Dodaj ${imdbUser.nick} jako imdb.user`;
+        ffImdbUser.style.display = "block";
+        ffImdbUserAdd.addEventListener("click", () => fanfilmAddImdbUser(imdbUser.id));
+    }
 
     // Zmienne dla drag&drop
     let isDragging = false, offsetX = 0, offsetY = 0;
@@ -550,7 +639,11 @@ async function fanfilmUpdate(options)
     // Obsługa przycisku "Wyślij"
     ffSend.addEventListener("click", () => {
         fanfilmSaveHosts();
-        fanfilmSendToAll({forced_by_user: true});
+        if (location.hostname === 'netmirror.gg') {
+            fanfilmUpdateNetmirrorOtp();
+        } else {
+            fanfilmSendToAll({forced_by_user: true});
+        }
     });
 
     ffInput.addEventListener("focusout", (e) => {
@@ -565,6 +658,10 @@ async function fanfilmUpdate(options)
         }
     }, 5000);
 
-    await sleep(1000);
-    await fanfilmUpdate();
+    if (location.hostname === 'netmirror.gg') {
+        fanfilmWaitForNetmirrorOtp();
+    } else {
+        await sleep(1000);
+        await fanfilmUpdate();
+    }
 })();

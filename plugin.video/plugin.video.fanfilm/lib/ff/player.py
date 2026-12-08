@@ -131,6 +131,18 @@ def play(*, source: Source | None = None, ffitem: FFItem | None = None, url: str
     main = ffitem.show_item or ffitem
     url = source.url
 
+    # OpenDML AVI has its index chained through the file; ffmpeg seeks to every
+    # piece to open it, blowing Kodi's 30 s demuxer-open timeout over a slow host.
+    # Route *.avi through the service range proxy (parallel index prefetch).
+    _base, _sep, _params = url.partition('|')
+    if _base.split('?', 1)[0].lower().endswith('.avi') and '127.0.0.1' not in _base:
+        try:
+            from ..service.avi_proxy import proxy_path
+            if _svc := state.get('url', module='service', mode=state.StateMode.DB):
+                url = f'{_svc.rstrip("/")}/{proxy_path(_base)}{_sep}{_params}'
+        except Exception:
+            fflog_exc()
+
     fflog(f'[PLAYER] {url=}, ref={ffitem.ref:a}, {ffitem=}, ffid={ffitem.ffid}', stack_depth=2)
     if not url or url == 'empty':
         return cancel(ffitem)
@@ -268,7 +280,9 @@ def get_drm_item(url: str, *, item: Optional[FFItem] = None) -> Optional[FFItem]
     stream_data = url.split('|')[-1]
     stream_data = literal_eval(stream_data)
 
-    is_helper = inputstreamhelper.Helper(stream_data["protocol"])
+    # pass drm= so inputstreamhelper also installs/verifies the Widevine CDM, not just inputstream.adaptive
+    drm = stream_data.get("licence_type") or None
+    is_helper = inputstreamhelper.Helper(stream_data["protocol"], drm=drm)
     if not is_helper.check_inputstream():
         return None
 

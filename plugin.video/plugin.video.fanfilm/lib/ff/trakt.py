@@ -57,7 +57,7 @@ class Trakt(TraktApi):
         #: Tmdb api.
         self.tmdb: Tmdb = tmdb
         #: Trakt auth progreass dialog.
-        self.progress_dialog: Optional[SiteAuthWindow] = None
+        self.progress_dialog: Any = None
         #: Path to generated auth QR-Code.
         self.auth_qrcode_path: Optional[Path] = None
         # restore trakt acrivites' timestamps
@@ -68,7 +68,12 @@ class Trakt(TraktApi):
         client = const.dev.trakt.client or settings.getString("trakt.client_key") or apis.trakt_API
         secret = const.dev.trakt.secret or settings.getString("trakt.secret_key") or apis.trakt_secret
         access_token = settings.getString('trakt.token')
-        refresh_token = settings.getString('trakt.refresh')
+        try:
+            data = json.loads(settings.getString('trakt.internal') or '{}')
+        except json.JSONDecodeError:
+            data = {}
+        refresh_token = data.get('refresh_token') or settings.getString('trakt.refresh')
+        expires_at = data.get('expires_at', 0)
         # tmdb_api_key = const.dev.tmdb.api_key or apis.tmdb_API
         # user = self._settings_manager.getString('trakt.user')
         return TraktCredentials(client=client, secret=secret, access_token=access_token, refresh_token=refresh_token)
@@ -92,6 +97,17 @@ class Trakt(TraktApi):
             settings.setString('trakt.user', '')
             state.delete('profile', module='trakt')
         return self.credentials()
+
+    def refresh_token(self) -> bool:
+        """Exchange refresh_token for access_token. Only the service does it, the plugin asks the service (one session owner)."""
+        from ..service import SERVICE
+        if SERVICE:
+            return super().refresh_token()
+        refreshed = service_client.trakt_refresh()
+        if refreshed is None:  # no service, no race – refresh locally
+            return super().refresh_token()
+        settings.reset()  # tokens are written by the service process, drop cached settings snapshot
+        return refreshed
 
     def unauth(self) -> bool:
         """Drop device authentication."""
@@ -188,8 +204,8 @@ class Trakt(TraktApi):
                         item.meta_updated_at = now
         return (it for items in items_list for it in items)
 
-    def get_sync_progress(self, *, extended: ExtendedInfo = 'full', type: Optional[PlayContentType] = None) -> Sequence[MediaPlayInfo]:
-        """Get sync data from trakt.tv."""
+    def get_sync_progress(self, *, extended: ExtendedInfo = 'full', type: Optional[PlayContentType] = None) -> Optional[Sequence[MediaPlayInfo]]:
+        """Get sync data from trakt.tv. Returns None on failure."""
         def parse(items: Sequence[JsonData]) -> Iterator[MediaPlayInfo]:
             for it in items:
                 progress = it['progress']
@@ -215,10 +231,10 @@ class Trakt(TraktApi):
         # with open('/tmp/trakt_sync_playback.json', 'w') as f:  json.dump(data, f, indent=2)  # XXX XXX XXX
         if isinstance(data, Sequence):
             return tuple(parse(data))
-        return ()
+        return None
 
-    def get_sync_watched_movies(self, *, extended: ExtendedInfo = '') -> Sequence[MediaPlayInfo]:
-        """Get sync data from trakt.tv."""
+    def get_sync_watched_movies(self, *, extended: ExtendedInfo = '') -> Optional[Sequence[MediaPlayInfo]]:
+        """Get sync data from trakt.tv. Returns None on failure."""
 
         def parse(items: Sequence[JsonData]) -> Iterator[MediaPlayInfo]:
             for it in items:
@@ -234,25 +250,30 @@ class Trakt(TraktApi):
         # with open('/tmp/trakt_sync_movies.json', 'w') as f:  json.dump(data, f, indent=2)  # XXX XXX XXX
         if isinstance(data, Sequence):
             return tuple(parse(data))
-        return ()
+        return None
 
-    def get_sync_watched_shows(self, *, extended: ExtendedInfo = '', parents: bool = False) -> Sequence[MediaPlayInfo]:
-        """Get sync data from trakt.tv."""
+    def get_sync_watched_shows(self, *, extended: ExtendedInfo = 'progress', parents: bool = False) -> Optional[Sequence[MediaPlayInfo]]:
+        """
+        Get sync data from trakt.tv. Returns None on failure.
+
+        Seasons (with episodes) are returned only with `extended=progress` (Trakt API change 2026-06-30, the default is w/o seasons).
+        """
 
         def parse(items: Sequence[JsonData]) -> Iterator[MediaPlayInfo]:
             for it in items:
                 tv_ids = it['show']['ids']
                 tv_slug = tv_ids.get('slug')
                 tv_ref = MediaRef.tvshow(VideoIds.from_ids(tv_ids).ffid)
-                for sz in it.get('seasons', ()):
+                # `extended=progress` returns reduced show object, do not rely on optional fields
+                updated_at = int(utc_timestamp(last_updated_at)) if (last_updated_at := it.get('last_updated_at')) else None
+                for sz in it.get('seasons') or ():
                     sz_ref = tv_ref.with_season(sz['number'])
-                    for ep in sz.get('episodes', ()):
+                    for ep in sz.get('episodes') or ():
                         ref = sz_ref.with_episode(ep['number'])
                         duration = 60 * runtime if (runtime := ep.get('runtime')) else None
                         # there is no episode ids in Trakt API
-                        yield MediaPlayInfo(ref=ref, play_count=ep['plays'], tv_slug=tv_slug, duration=duration,
-                                            last_watched_at=item_watched_at(ep) or 0,
-                                            meta_updated_at=int(utc_timestamp(it['last_updated_at'])))
+                        yield MediaPlayInfo(ref=ref, play_count=ep.get('plays', 1), tv_slug=tv_slug, duration=duration,
+                                            last_watched_at=item_watched_at(ep) or 0, meta_updated_at=updated_at)
                     if parents:
                         yield MediaPlayInfo(ref=sz_ref, tv_slug=tv_slug)
                 if parents:
@@ -263,10 +284,10 @@ class Trakt(TraktApi):
         # with open('/tmp/trakt_sync_shows.json', 'w') as f:  json.dump(data, f, indent=2)  # XXX XXX XXX
         if isinstance(data, Sequence):
             return tuple(parse(data))
-        return ()
+        return None
 
-    def activities_changed(self, activities: Activities, *, timestamp: Optional[Union[datetime, float]] = None) -> bool:
-        """Sync playback and watched. NOTE: it's called under lock."""
+    def activities_changed(self, activities: Activities, *, timestamp: Optional[Union[datetime, float]] = None) -> Optional[bool]:
+        """Sync playback and watched, returns None on failure. NOTE: it's called under lock."""
 
         def all_items(items: Iterable[Optional[FFItem]], *, normalized: bool = True) -> Iterator[Tuple[MediaRef, FFItem]]:
             for it in items:
@@ -294,19 +315,25 @@ class Trakt(TraktApi):
         if not todo:        # nothing to do
             return False
         print(f'act: {[t.__qualname__ if t else None for t in todo]}')
+
+        def call(f: Callable[[], Optional[Sequence[MediaPlayInfo]]]) -> Optional[Sequence[MediaPlayInfo]]:
+            try:
+                return f()
+            except Exception:
+                fflog_exc()
+                return None  # failed like incomplete data
+
         if len(todo) == 1:  # only one thing to do
-            result = [todo[0]()]
+            result = [call(todo[0])]
         else:               # many things to do
             with ThreadPoolExecutor(max_thread_workers()) as ex:
-                def call(f):
-                    try:
-                        return f()
-                    except Exception:
-                        fflog_exc()
-                        raise
-
                 futures = [ex.submit(call, func) for func in todo]
             result = [fut.result() for fut in futures]
+        # Nothing is stored on failure: incomplete data looks like unwatched items and progress could be lost in merge.
+        # Activities are not stored too, so everything is synced again next time.
+        if any(res is None for res in result):
+            fflog(f'[TRAKT] Sync failed: {[t.__name__ for t, res in zip(todo, result) if res is None]}')
+            return None
 
         playback: Sequence[MediaPlayInfo] = result.pop(0) if activities.playback else ()
         movies: Sequence[MediaPlayInfo] = result.pop(0) if activities.watched_movies else ()
@@ -511,7 +538,7 @@ class Trakt(TraktApi):
             return False
         media = get_playback_item(ref)
         if media is None or not media.playback_id:
-            for media in self.get_sync_progress(type=media_type, extended=''):
+            for media in self.get_sync_progress(type=media_type, extended='') or ():
                 if media.ref == ref:
                     break
             else:
@@ -621,10 +648,10 @@ if __name__ == '__main__':
             bar = f'{bar[:-1]}{sty.rs.bg}{bar[-1:]}'
         return f'{sty.fg.da_red}{sty.bg(235)}{bar}{sty.rs.all}'
 
-    def print_plays(items: Iterable[MediaPlayInfo], *, title: str = '', flt: Optional[int] = None) -> None:
+    def print_plays(items: Optional[Iterable[MediaPlayInfo]], *, title: str = '', flt: Optional[int] = None) -> None:
         if title:
             print(f'---[ {title} ] ---')
-        for it in items:
+        for it in items or ():
             if not flt or it.ref.ffid == flt:
                 prog = '----' if it.progress is None else f'{it.progress:3.0f}%'
                 plays = '?' if it.play_count is None else str(it.play_count)

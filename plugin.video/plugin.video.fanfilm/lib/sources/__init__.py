@@ -19,7 +19,7 @@
 from __future__ import annotations
 import re
 from pathlib import Path
-from pkgutil import walk_packages
+from importlib import import_module
 from typing import Union, Any, Sequence, Iterator, Iterable, Callable, ClassVar, overload, TYPE_CHECKING
 from typing_extensions import Literal, Protocol, TypedDict, NotRequired, Unpack, ParamSpec, TypeVar, Self
 from functools import wraps
@@ -501,6 +501,9 @@ class SourcePythonModule:
                 if register := getattr(self.module, 'register', None):
                     sources: list[SourceModule] = []
                     register(sources, group=self.group)
+                    for source in sources:
+                        source.provider.ffitem = ffitem
+                        source.provider.canceled = False
                     yield from sources
                 else:
                     provider_class = self.module.source
@@ -509,42 +512,55 @@ class SourcePythonModule:
                     else:
                         provider = provider_class()
                         provider.ffitem = ffitem
+                    provider.canceled = False
                     yield SourceModule(name=self.name, provider=provider, group=self.group)
             except Exception as e:
+                _source_load_errors[f'{self.group}.{self.name}'] = f'{type(e).__name__}: {e}'
                 log.warning(f'Provider creating Error - {self.name!r}: {e}')
                 fflog_exc()
 
 
-def scan_source_modules(*, ffitem: FFItem) -> list[SourceModule]:
+def provider_paths() -> Iterator[tuple[str, Path]]:
+    """Discover provider files without importing or contacting their websites."""
+    for directory in sorted(Path(__file__).parent.iterdir()):
+        if directory.is_dir() and not directory.name.startswith(('_', '.')):
+            for path in sorted(directory.glob('*.py')):
+                if not path.name.startswith(('_', '.')):
+                    yield directory.name, path
+
+
+def source_load_errors() -> dict[str, str]:
+    """Return import/constructor failures for diagnostics and the scraper report."""
+    return dict(_source_load_errors)
+
+
+def scan_source_modules(*, ffitem: FFItem, strict: bool = False) -> list[SourceModule]:
     """Scan source/*/*.py and load modules."""
     global _source_modules
     if _source_modules is None:
         _source_modules = []
-        try:
-            # real absolute path
-            path = Path(__file__).parent.resolve()
-        except PermissionError:
-            # fallback for restricted systems (like XBox)
-            path = Path(__file__).parent
-        # NOTE, map(str,…) for workaround py3.10 bug
-        for info in walk_packages(map(str, path.glob("[!_.]*"))):
-            if not info.ispkg:
-                with log_submodule(f'loading:{info.name}'):
-                    with logtime(name=f'Load module {info.name}', fflog=log.DEBUG):
-                        try:
-                            spec = info.module_finder.find_spec(info.name, None)
-                            if spec is not None and spec.loader is not None:
-                                group = str(Path(info.module_finder.path).relative_to(path))
-                                module = spec.loader.load_module(info.name)
-                                _source_modules.append(SourcePythonModule(name=info.name, module=module, group=group))
-                        except Exception as e:
-                            log.warning(f'Provider loading Error - {info.name!r}: {e}')
-                            fflog_exc()
-    return [src for mod in _source_modules for src in mod.load_providers(ffitem=ffitem)]
+        _source_load_errors.clear()
+        for group, path in provider_paths():
+            module_name = f'{__name__}.{group}.{path.stem}'
+            with log_submodule(f'loading:{module_name}'):
+                try:
+                    module = import_module(module_name)
+                    _source_modules.append(SourcePythonModule(name=path.stem, module=module, group=group))
+                except Exception as e:
+                    _source_load_errors[f'{group}.{path.stem}'] = f'{type(e).__name__}: {e}'
+                    log.warning(f'Provider loading error - {module_name!r}: {e}')
+                    fflog_exc()
+    providers = [src for mod in _source_modules for src in mod.load_providers(ffitem=ffitem)]
+    if strict and _source_load_errors:
+        raise RuntimeError(f'Provider loading failed: {_source_load_errors}')
+    return providers
 
 
 def clear_source_modules() -> None:
     """Clean source modules, destroy provider objects."""
+    global _source_modules
+    _source_modules = None
+    _source_load_errors.clear()
 
 
 def class_single_call(method: Callable[P, R], /) -> Callable[P, R]:
@@ -576,3 +592,4 @@ def single_call(method: Callable[P, R], /) -> Callable[P, R]:
 
 
 _source_modules: list[SourcePythonModule] | None = None
+_source_load_errors: dict[str, str] = {}

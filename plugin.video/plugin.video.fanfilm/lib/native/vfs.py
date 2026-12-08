@@ -158,26 +158,19 @@ def makeLegalFilename(filename: str) -> str:
 def translatePath(path: str) -> str:
     # see: https://kodi.wiki/view/Special_protocol
     from lib.fake.fake_api import KODI_PATH
-    if path == 'special://userdata':
-        return str(KODI_PATH / 'userdata')
-    if path == 'special://database':
-        return str(KODI_PATH / 'userdata' / 'Database')
-    if path == 'special://home':
-        return str(KODI_PATH)
-    if path == 'special://temp':
-        return str(KODI_PATH / 'temp')
-
+    if path == 'special://xbmc/system/certs/cacert.pem':
+        import certifi
+        return certifi.where()
+    mappings = {'userdata': KODI_PATH / 'userdata', 'profile': KODI_PATH / 'userdata',
+                'masterprofile': KODI_PATH / 'userdata', 'database': KODI_PATH / 'userdata/Database',
+                'home': KODI_PATH, 'temp': KODI_PATH / 'temp', 'logpath': KODI_PATH / 'temp'}
     if path.startswith('special://'):
-        import os.path
-        from lib.ff.kotools import get_platform
-
-        platform = get_platform()
-        if path == 'special://logpath':
-            if platform == 'windows':
-                return os.path.expandvars(Path('%APPDATA%') / 'Kodi')
-            if platform == 'darwin':  # macos
-                return os.path.expanduser('~/Library/Logs')
-            return str(KODI_PATH / 'temp')
+        name, _, suffix = path[len('special://'):].partition('/')
+        if name in mappings:
+            target = (mappings[name] / suffix).resolve()
+            if not target.is_relative_to(mappings[name].resolve()):
+                raise ValueError('Path escapes special directory')
+            return str(target)
 
     return str(path)
 

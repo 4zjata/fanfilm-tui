@@ -18,9 +18,10 @@ from urllib.parse import unquote, quote
 from difflib import SequenceMatcher
 from datetime import datetime, timedelta
 from threading import current_thread, Thread
-from concurrent.futures import ThreadPoolExecutor, as_completed
+from concurrent.futures import ThreadPoolExecutor, wait
 
 from lib.sources import SourceModule, Source
+from lib.api import kitsu as kitsu_api
 from lib.ff import requests
 from lib.ff import (
     cache,
@@ -32,15 +33,28 @@ from lib.ff import (
 from lib.ff.source_utils import CHROME_UA, ShowData, ShowDataDict, show_data_asdict, strip_diacritics
 from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
+from lib.kolang import L
 from const import const
 if TYPE_CHECKING:
+    from datetime import date
     from lib.ff.item import FFItem
-    from lib.ff.sources import SourceItem
+    from lib.sources import SourceItem, SourceTitleAlias
 
 
 # Constants
-COOKIE_EXPIRATION_HOURS = 3
+COOKIE_EXPIRATION_HOURS = 14 * 24   # each re-login leaves a new live server session (its cookie lives 30 days)
 NOTES_MAX_SIZE = 4800
+
+# Markers that appear only on a logged-in page (never on the public/login pages).
+# 'yloguj' is the "Wyloguj" (logout) link stem - matched loosely so link format /
+# casing / attribute order doesn't matter; 'textPremium' (the account box in the
+# page header) is a second independent signal. Either one is proof of a session.
+RE_LOGGED_IN = re.compile(r'yloguj|textPremium', re.I)
+
+
+def _is_logged_in_page(html: str) -> bool:
+    """True when *html* is a logged-in tb7/xt7 page."""
+    return bool(RE_LOGGED_IN.search(html or ''))
 
 
 # ─── WebClient ───────────────────────────────────────────────────────────────────
@@ -75,14 +89,17 @@ class WebClient:
 
     def login(self, username, password):
         """Login to service"""
-        self.session.post(
+        resp = self.session.post(
             self.base_url + 'login',
             verify=False,
             allow_redirects=False,
             data={'login': username, 'password': password},
         )
+        if resp.status_code in (301, 302, 303, 307, 308):
+            # Redirected away from the login page - the server accepted the credentials.
+            return True
         result = self.session.get(self.base_url).text
-        return username in result
+        return _is_logged_in_page(result)
 
     def search(self, query):
         """Search for files"""
@@ -196,6 +213,7 @@ class _source:
         self._relevant_franchises = {}
         self._alias_cleans: set = set()
         self.remaining_limit_mb = -1
+        self._limit_thread: Thread | None = None
         self.domains = [f"{self.PROVIDER}.pl"]
         self.base_link = f"{self.URL}/"
 
@@ -206,10 +224,11 @@ class _source:
         self._library_data: tuple = ()
 
         # Initialize web clients
-        # web_primary  – main session (login, downloads, library, etc.)
-        # web_parallel – separate session used only for parallel PL/EN search
+        # web          – main session (login, downloads, library, etc.)
+        # web_parallel – extra sessions, used only to run search queries in parallel
         self.web = WebClient(self.PROVIDER, self.base_link)
-        self.web_parallel = WebClient(self.PROVIDER, self.base_link)
+        self.web_parallel: list[WebClient] = [WebClient(self.PROVIDER, self.base_link)
+                                              for _ in range(const.sources.xtb7.search_sessions - 1)]
 
         # Compiled regex patterns
         self.RE_CRC32 = re.compile(r'\b[0-9a-f]{8}\b', re.I)
@@ -258,6 +277,9 @@ class _source:
 
         self.login()
 
+        if self._limit_thread:
+            self._limit_thread.join(timeout=5)
+            self._limit_thread = None
         if from_cache or self.remaining_limit_mb < 0:
             self._fetch_remaining_limit()
 
@@ -572,7 +594,12 @@ class _source:
 
             # NEW STRUCTURE: [original_url, download_link, filename, size, generation_date]
             new_entry = [original_url, link1, filename_for_notes, size, generation_date_str]
-            notes_list = [new_entry] + notes_list
+            # drop any earlier entry for the same source so a re-download replaces it
+            # instead of piling up stale (dead-link) duplicates
+            notes_list = [new_entry] + [
+                n for n in notes_list
+                if not (isinstance(n, list) and n and n[0] == original_url)
+            ]
 
             # Control size via JSON
             while len(json.dumps(notes_list)) >= NOTES_MAX_SIZE:
@@ -610,6 +637,25 @@ class _source:
         user_agent = quote(self.web.session.headers.get('User-Agent', ''))
         return f"{url}|User-Agent={user_agent}&Connection=close&verifypeer=false"
 
+    def _kitsu_queries(self, episode_str):
+        """Romaji titles and the cour-local episode number of an anime episode from Kitsu, or None."""
+        try:
+            cours = kitsu_api.get_cour_structure(str(self.ffitem.show_item.tmdb_id))
+            cour, local_ep = kitsu_api.resolve_cour(cours, self.ffitem) if cours else (None, None)
+        except Exception:
+            fflog_exc()
+            return None
+        if not cour or not local_ep:
+            return None
+        title = kitsu_api.normalize_romaji(cour['title'])
+        # the show without its arc/season part: "Kimetsu no Yaiba: Hashira Geiko-hen" -> "kimetsu no yaiba"
+        base = kitsu_api.normalize_romaji(re.sub(r'\s*:[^:]*-hen$', '', kitsu_api.strip_season_suffix(cour['title'])[0]))
+        base = re.sub(r' (?:(?:the )?final season|season \d+|part \d+|tv)\b.*$', '', base).strip() or title
+        titles = list(dict.fromkeys([title, base]))
+        queries = list(dict.fromkeys([f'{title} {local_ep:02d}', f'{base} {episode_str}']))
+        fflog(f'kitsu: {titles} local_ep={local_ep} queries={queries}')
+        return queries, titles, local_ep
+
     @staticmethod
     def _format_episode(season, episode):
         """Format season and episode numbers (s01e05)"""
@@ -621,8 +667,13 @@ class _source:
         if not title:
             fflog(f'search error: title is empty: {title=}')
             return
+        # Login here (not just in sources()) so a bad password is reported even when the
+        # search itself finds nothing - sources() then never gets a chance to call login().
+        self.login()
         if const.sources.premium.no_transfer:
-            self._fetch_remaining_limit()
+            # the limit is needed only in sources() - fetch it alongside the search queries
+            self._limit_thread = Thread(target=self._fetch_remaining_limit, args=(self._make_temp_webclient(),), daemon=True)
+            self._limit_thread.start()
         _search_start = time.time()
         results = []
 
@@ -643,6 +694,7 @@ class _source:
             # Anime detection for special search handling
             is_anime = hasattr(self, 'ffitem') and source_utils.is_anime(self.ffitem)
             self._absolute_episode = None
+            self._kitsu_episode = None
             if is_anime and season and episode:
                 try:
                     self._absolute_episode = self.ffitem.absolute_episode_number()
@@ -654,82 +706,65 @@ class _source:
             if season and episode:
                 season_num, episode_num, season_str, episode_str = self._format_episode(season, episode)
 
-                search_stages = []
-
-                # [Anime] original title + absolute episode number
+                has_local = not is_anime and localtitle.lower() != title.lower()
+                # (title, marker) pairs; a query is "title<separator>marker"
+                episode_pairs = []
                 if is_anime and self._absolute_episode:
-                    abs_ep_str = str(self._absolute_episode).zfill(2)
-                    anime_stage = []
-                    if const.sources.xtb7.space_before_season:
-                        anime_stage.append(f"{title.lower()} e{abs_ep_str}")
-                    if const.sources.xtb7.dot_before_season:
-                        anime_stage.append(f"{title.lower()}.e{abs_ep_str}")
-                    search_stages.append(anime_stage)
+                    episode_pairs.append((title.lower(), f"e{str(self._absolute_episode).zfill(2)}"))
+                episode_pairs.append((title.lower(), episode_str))
+                if has_local:
+                    episode_pairs.append((localtitle.lower(), episode_str))
+                season_pairs = [] if is_anime else [(title.lower(), season_str)] + ([(localtitle.lower(), season_str)] if has_local else [])
 
-                # Stage 1: original title + episode
-                stage1 = []
-                if const.sources.xtb7.space_before_season:
-                    stage1.append(f"{title.lower()} {episode_str}")
-                if const.sources.xtb7.dot_before_season:
-                    stage1.append(f"{title.lower()}.{episode_str}")
-                search_stages.append(stage1)
+                # Candidates in priority order (measured: each next one adds fewer files):
+                # episode queries with the first separator, the bare local title, episode
+                # queries with the next separator(s), the bare original title, season queries.
+                # The first max_show_search_queries of them become HTTP queries, so a slot not
+                # taken by a local title (PL == EN) goes to the next separator variant.
+                separators = const.sources.xtb7.episode_separators or ('.',)
+                first_separator, *other_separators = separators
+                candidates = [f"{name}{first_separator}{marker}" for name, marker in episode_pairs]
+                candidates += [localtitle.lower()] if has_local else []
+                candidates += [f"{name}{separator}{marker}" for separator in other_separators for name, marker in episode_pairs]
+                candidates += [title.lower()]
+                candidates += [f"{name}{separator}{marker}" for separator in separators for name, marker in season_pairs]
+                candidates = source_utils.deduplicate_list_ci(candidates)
+                budget = const.sources.xtb7.max_show_search_queries
+                kitsu_queries, kitsu_titles = [], []
+                if is_anime and (kitsu := self._kitsu_queries(episode_str)):
+                    # Kitsu romaji title + cour episode ("Shingeki.no.Kyojin.The.Final.Season.07", "Naruto.Shippuuden.414")
+                    # finds fansub files, TMDB titles find the streaming ones, so both go; "title e{abs}" added
+                    # nothing next to "title.e{abs}" (48 anime episodes), so it makes room: 4 queries, one round
+                    kitsu_queries, kitsu_titles, local_ep = kitsu
+                    self._kitsu_episode = (local_ep, kitsu_titles)
+                    if self._absolute_episode:
+                        candidates = [c for c in candidates if c != f"{title.lower()}{first_separator}e{str(self._absolute_episode).zfill(2)}"]
+                    budget = 4 - len(kitsu_queries)
+                search_titles.extend(candidates[:budget] + kitsu_queries)
 
-                # Stage 2: local title + episode (only when different from original, skip for anime)
-                if not is_anime and localtitle.lower() != title.lower():
-                    stage2 = []
-                    if const.sources.xtb7.space_before_season:
-                        stage2.append(f"{localtitle.lower()} {episode_str}")
-                    if const.sources.xtb7.dot_before_season:
-                        stage2.append(f"{localtitle.lower()}.{episode_str}")
-                    search_stages.append(stage2)
-                else:
-                    search_stages.append([])
-
-                # Stage 3 (fallback): original title + season (skip for anime)
-                if not is_anime:
-                    stage3 = []
-                    if const.sources.xtb7.space_before_season:
-                        stage3.append(f"{title.lower()} {season_str}")
-                    if const.sources.xtb7.dot_before_season:
-                        stage3.append(f"{title.lower()}.{season_str}")
-                    search_stages.append(stage3)
-                else:
-                    search_stages.append([])
-
-                # Stage 4 (fallback): local title + season (skip for anime)
-                if not is_anime and localtitle.lower() != title.lower():
-                    stage4 = []
-                    if const.sources.xtb7.space_before_season:
-                        stage4.append(f"{localtitle.lower()} {season_str}")
-                    if const.sources.xtb7.dot_before_season:
-                        stage4.append(f"{localtitle.lower()}.{season_str}")
-                    search_stages.append(stage4)
-                else:
-                    search_stages.append([])
-
-                # Stage 5 (fallback): original title only
-                search_stages.append([title.lower()])
-
-                # Stage 6 (fallback): local title only (skip for anime)
-                if not is_anime and localtitle.lower() != title.lower():
-                    search_stages.append([localtitle.lower()])
-                else:
-                    search_stages.append([])
-
-                max_stages = const.sources.xtb7.max_show_search_queries
-                for i in range(max_stages):
-                    if i < len(search_stages):
-                        search_titles.extend(search_stages[i])
+                # The query budget must NOT cap what counts as a "known" title for filtering
+                # already-fetched rows, which is a free, local check - the bare title/localtitle
+                # (usually cut off) must still be there, e.g. "Breaking Bad" S01E01 files.
+                filtering_titles = list(candidates) + kitsu_titles
 
             else:
+                if is_anime:
+                    try:
+                        movie_info = kitsu_api.get_movie_info(str(self.ffitem.tmdb_id))
+                    except Exception:
+                        fflog_exc()
+                        movie_info = None
+                    if movie_info:
+                        titles_to_use.append(kitsu_api.normalize_romaji(movie_info['title']))
                 search_titles.extend(titles_to_use)
+                filtering_titles = search_titles
 
             # Remove duplicates from search titles
             unique_search_titles = source_utils.deduplicate_list_ci(search_titles)
 
             # Prepare ALL titles for filtering (main + aliases)
             aliases_lower = [a.lower() for a in aliases2]
-            all_titles_for_filtering = search_titles + aliases_lower
+            all_titles_for_filtering = filtering_titles + aliases_lower
             self.titles = source_utils.deduplicate_list_ci(all_titles_for_filtering)
 
             # For movies: add the first English alias as an extra query
@@ -743,15 +778,31 @@ class _source:
                     alias_val = alias.get('title') or alias.get('originalname') or ''
                     if alias_val and alias_val.lower() not in existing:
                         unique_search_titles.append(alias_val)
+                        existing.add(alias_val.lower())
                         if self.debug:
                             fflog(f'extra query from alias: {alias_val!r}')
                         break
 
+                # Always add a plain "title + year" query too, regardless of alias
+                # availability (+1 sequential HTTP request) — some releases only
+                # surface in xt7's search when the year is part of the query text,
+                # even with no alias data at all (e.g. a movie with zero TMDB aliases
+                # never finds "The.Fall.2006..." via the bare title alone).
+                if year:
+                    year_query = f'{title} {year}'
+                    if year_query.lower() not in existing:
+                        unique_search_titles.append(year_query)
+                        existing.add(year_query.lower())
+                        if self.debug:
+                            fflog(f'extra query from title+year: {year_query!r}')
+
             # Prepare only main titles for searching
             final_search_titles = []
             for t in unique_search_titles:
-                # drop apostrophes so "Clancy's" → "Clancys", not "Clancy s"
-                cleaned = cleantitle.normalize(cleantitle.getsearch(t.replace("'", "").replace("’", "")))
+                # an apostrophe inside a word is a word break as in filenames ("World.s.End", "Tom.Clancy.s"),
+                # "10,000" stays one number ("10000.BC") and a superscript is a separate one ("Accountant.2")
+                t = re.sub(r"(?<!\w)'|'(?!\w)|(?<=\d),(?=\d{3}\b)", '', t.replace('’', "'")).replace('²', ' 2').replace('³', ' 3')
+                cleaned = cleantitle.normalize(cleantitle.getsearch(t))
                 final_search_titles.append(cleaned)
 
             final_search_titles = source_utils.deduplicate_list_ci(final_search_titles)
@@ -759,10 +810,19 @@ class _source:
                 const.sources.xtb7.title_replacements.get(t.lower(), t)
                 for t in final_search_titles
             ]
+            # queries are built from the cleaned titles too
+            unique_search_titles = final_search_titles
+            lone_word_queries = []
 
             def prepare_search_query(title):
                 """Prepare title for search engine"""
                 title = strip_diacritics(title)
+                # before spaces become '_': "Tom & Jerry" -> "tom_and_jerry", not "tom__and__jerry" (each '_' = one char)
+                title = re.sub(r'\s*&\s*', ' and ', title)
+                title = title.replace('–', '-').replace('—', '-')  # en-dash/em-dash -> hyphen (handled below)
+                # Colons never appear in filenames (illegal on Windows); left unhandled, finalize_query()
+                # sees \W and skips the '%' wildcard. ": " first to avoid a doubled separator.
+                title = title.replace(': ', ' ').replace(':', ' ')
                 title = title.replace(' - ', ' ')
                 title = title.replace('-', '_')
                 title = title.replace('. ', '.')
@@ -770,13 +830,32 @@ class _source:
                 title = title.replace(',', '')
                 title = title.replace('#', '')
                 title = re.sub(r'_?(\d)/', r'_\1_', title)  # e.g., 1½ -> _1_
-                title = title.replace('&', '_and_')
                 return title
 
             def finalize_query(title_r):
                 """Add padding and wildcards to query"""
                 if not customTitles:
                     title_r = re.sub(r'^(the|an?)[ _]', '', title_r, 1, flags=re.IGNORECASE)
+                    # xt7 searches a phrase starting with a 1-2 char word very slowly (5-30 s). It matches words inside
+                    # the filename too, but which 150-200 rows it returns depends on every word, so the leading 1-char
+                    # words (then 2-char ones and a common word):
+                    # - are dropped when several words are left: "2_broke_girls" -> "broke_girls",
+                    #   "e.t.the_extra_terrestrial" -> "extra_terrestrial", "i_am_legend_2007" -> "legend_2007"
+                    # - go to the end when one word is left or a number goes: "x_men" -> "men_x",
+                    #   "9_1_1_lone_star_s01e02" -> "lone_star_s01e02_9_1_1"; after a common word the lone word is also
+                    #   queried on its own, as "vendetta" finds files "vendetta_v_for" misses (0 gain after a letter only)
+                    # - stay when only a year, an episode or a number would lead: "x_2022", "9_1_1_s01e05", "8_mila"
+                    shortened = re.sub(r'^(?:[^\W_][._])+(?:[^\W_]{2}[._])*(?:(?:and|for|the|jak|nie|czy)[._])?', '', title_r, flags=re.IGNORECASE)
+                    prefix = re.sub(r'[._]+', '_', title_r[:len(title_r) - len(shortened)]).strip('_')
+                    first_word = re.split(r'[._]', shortened)[0]
+                    several_words = bool(re.search(r'[._].', shortened))
+                    if len(first_word) >= 3 and several_words and not re.search(r'\d', prefix):
+                        title_r = shortened
+                    elif (prefix and len(first_word) >= 2 and (several_words or not re.search(r'\d', prefix))
+                          and not re.fullmatch(r's\d+e\d+|(?:19|20)\d\d', first_word, flags=re.IGNORECASE)):
+                        if not several_words and re.search(r'_(?:and|for|the|jak|nie|czy)$', prefix, flags=re.IGNORECASE):
+                            lone_word_queries.append(f'{shortened}%')
+                        title_r = f'{shortened}_{prefix}'
                 if len(title_r) < 3:
                     if season and episode:
                         title_r += f' s{str(season).zfill(2)}e{str(episode).zfill(2)}'
@@ -812,6 +891,7 @@ class _source:
                 title_to_search = prepare_search_query(search_title) if not customTitles else search_title
                 title_r = finalize_query(title_to_search)
                 finalized_queries.append((search_title, title_r))
+            finalized_queries += [(query, query) for query in lone_word_queries]
 
             if self.debug:
                 fflog(f'search queries: {[tr for _, tr in finalized_queries]}')
@@ -941,11 +1021,11 @@ class _source:
         """Fetch raw rows for all queries.
 
         queries[0] = EN (priority) — always fetched.
-        queries[1] = PL (secondary) — fetched in parallel with EN, but abandoned
-                     gracefully if the time budget is exhausted before it completes.
+        The rest run in two parallel lanes (one per session), abandoned gracefully
+        if the time budget is exhausted before they complete.
 
         Time budget = scrapers.timeout.1 - elapsed_since_start - SAFETY_MARGIN.
-        If PL does not finish within the budget, we return EN results only.
+        Whatever has finished within the budget is returned.
         """
         if start_time is None:
             start_time = time.time()
@@ -974,8 +1054,8 @@ class _source:
             fflog(f'deduplicated {len(queries)} queries → {len(deduped)} (identical strings removed)', 0)
         queries = deduped
 
-        # ── Sequential path: single query or parallel sessions disabled ─────────
-        if len(queries) == 1 or not const.sources.xtb7.parallel_sessions:
+        # ── Sequential path: single query or a single session ───────────────────
+        if len(queries) == 1 or not self.web_parallel:
             for _, title_r in queries:
                 if _is_cancelled():
                     break
@@ -986,56 +1066,54 @@ class _source:
                     fflog_exc(f'Sequential fetch failed for {title_r!r}')
             return list(dict.fromkeys(all_rows))
 
-        # ── Parallel path: queries[0]=EN (priority), queries[1]=PL (secondary) ─
-        title_r_en = queries[0][1]
-        title_r_pl = queries[1][1]
+        # ── Parallel path: one lane per session ─────────────────────────────────
+        # With N sessions lane i gets queries[i], [i + N], ... Each lane runs its queries
+        # one by one - the server queues requests of one session anyway.
         elapsed_so_far = time.time() - start_time
         fetch_budget = global_timeout - elapsed_so_far - SAFETY_MARGIN
-        fflog(f'parallel fetch: EN={title_r_en!r} PL={title_r_pl!r} budget={fetch_budget:.1f}s', 0)
+        fflog(f'parallel fetch: {[title_r for _, title_r in queries]} budget={fetch_budget:.1f}s', 0)
 
         if fetch_budget < MIN_FETCH_BUDGET:
             # No time left — at least try EN synchronously
             fflog(f'budget too low ({fetch_budget:.1f}s) — EN-only sequential fallback', 0)
             try:
-                _, _, rows = self._fetch_raw_rows(title_r_en, self.web)
+                _, _, rows = self._fetch_raw_rows(queries[0][1], self.web)
                 all_rows.extend(rows)
             except Exception:
                 fflog_exc('EN-only fallback fetch failed')
-        else:
-            executor = ThreadPoolExecutor(max_workers=2)
-            try:
-                f_en = executor.submit(self._fetch_raw_rows, title_r_en, self.web)
-                f_pl = executor.submit(self._fetch_raw_rows, title_r_pl, self.web_parallel)
+            return list(dict.fromkeys(all_rows))
+
+        rows_by_query: dict[str, list[str]] = {}
+
+        def _run_lane(lane: List[Tuple[str, str]], web: WebClient) -> None:
+            for position, (_, title_r) in enumerate(lane):
+                if _is_cancelled():
+                    return
+                if position and global_timeout - (time.time() - start_time) - SAFETY_MARGIN < MIN_FETCH_BUDGET:
+                    fflog(f'skip (extra query): {title_r!r} — insufficient time remaining', 0)
+                    return
                 try:
-                    for f in as_completed([f_en, f_pl], timeout=fetch_budget):
-                        label = 'EN' if f is f_en else 'PL'
-                        try:
-                            _, _, rows = f.result()
-                            all_rows.extend(rows)
-                            fflog(f'{label} done: {len(rows)} rows (t+{time.time() - start_time:.1f}s)', 0)
-                        except Exception:
-                            fflog_exc(f'{label} fetch failed, continuing with partial results')
-                except TimeoutError:
-                    elapsed = time.time() - start_time
-                    fflog(f'PL search budget exhausted at t+{elapsed:.1f}s, returning EN-only results', 0)
-            finally:
-                # Do NOT block — let any still-running futures complete in background.
-                executor.shutdown(wait=False)
+                    _, _, rows = self._fetch_raw_rows(title_r, web)
+                    rows_by_query[title_r] = rows
+                    fflog(f'{title_r!r} done: {len(rows)} rows (t+{time.time() - start_time:.1f}s)', 0)
+                except Exception:
+                    fflog_exc(f'fetch failed for {title_r!r}, continuing with partial results')
 
-        # ── Additional queries beyond the first pair (sequential, if time permits) ─
-        for _, title_r in queries[2:]:
-            if _is_cancelled():
-                break
-            elapsed = time.time() - start_time
-            if global_timeout - elapsed - SAFETY_MARGIN < MIN_FETCH_BUDGET:
-                fflog(f'skip (extra query): {title_r!r} — insufficient time remaining', 0)
-                break
-            try:
-                _, _, rows = self._fetch_raw_rows(title_r, self.web)
-                all_rows.extend(rows)
-            except Exception:
-                fflog_exc(f'Extra fetch failed for {title_r!r}')
+        sessions = [self.web] + self.web_parallel
+        executor = ThreadPoolExecutor(max_workers=len(sessions))
+        try:
+            lanes = [executor.submit(_run_lane, queries[index::len(sessions)], session)
+                     for index, session in enumerate(sessions)]
+            _, not_done = wait(lanes, timeout=fetch_budget)
+            if not_done:
+                fflog(f'search budget exhausted at t+{time.time() - start_time:.1f}s, returning partial results', 0)
+        finally:
+            # Do NOT block — let any still-running lane complete in background.
+            executor.shutdown(wait=False)
 
+        # assemble in query order (EN first), whatever has finished
+        for _, title_r in queries:
+            all_rows.extend(rows_by_query.get(title_r, []))
         return list(dict.fromkeys(all_rows))  # deduplicate, preserve order
 
     def get_pages_content(self, page, year, title='', season=None, episode=None, premiered='', aliases=None, rows: list[str] | None = None):
@@ -1079,19 +1157,8 @@ class _source:
         boundary_start = r'(?:^|(?<=[([ _.-]))'
         boundary_end = r'(?=[)\] _.-]|$)'
 
-        # Year pattern (1900 - 2099)
-        year_universal_pat = r'\b(19\d[\dOo]|2[Oo0][\dOo]{2})\b'
-
         if year:
             year_pat = f"{boundary_start}{year}{boundary_end}".replace('0', '[0Oo]')
-
-        # Pattern for checking if sequence in filename suggests it's a TV show episode
-        # Matches: S01E05, .e05, cz., odc., ep., episode, odcinek, (05), - 05 [-, 1x05
-        episode_universal_pat = r'((S\d{1,2})?[.,-]?E\d{2,4}|\bcz\.|\bodc\.|\bep\.|episode|odcinek|[\(\[]\d{2,3}[\)\]]|\- \d{2,3} [([-]|\b\dx\d{2}\b)'
-        episode_universal_pat = episode_universal_pat.replace(r'\d', r'[\dO]').replace('0', '[0O]')
-
-        episode_universal_pat2 = r'(S\d{2})?[.,-]?(E(\d{2,4}))'
-        episode_universal_pat2 = episode_universal_pat2.replace(r'\d', r'[\dO]')
 
         # Variables to remember created filter
         additional_filter = self.additional_filter
@@ -1104,81 +1171,10 @@ class _source:
                 self.titles, const.sources.franchise_names, const.sources.franchise_names_sep
             )
 
-            # Build titles list for pattern matching
-            titles = [t.lower() for t in self.titles]
-            titles = list(dict.fromkeys(titles))
-
-            # Add simplified versions of titles (only for matching, not for queries)
-            extra_titles = []
-            for t in titles:
-                # Remove prefixes: the, a, an
-                if t.startswith(('the ', 'a ', 'an ')):
-                    stripped = re.sub(r'^(the|a|an) ', '', t, flags=re.IGNORECASE)
-                    if stripped not in titles and stripped not in extra_titles:
-                        extra_titles.append(stripped)
-
-                # Remove episode suffix (.s01e06 or .s01) from search queries
-                ep_suffix = re.search(r'[. ]s\d{1,2}e\d{1,4}$|\.s\d{1,2}$', t, flags=re.I)
-                if ep_suffix:
-                    base = t[:ep_suffix.start()]
-                    if base not in titles and base not in extra_titles:
-                        extra_titles.append(base)
-
-                # Add version without separators, e.g. "f1 film" -> "f1film"
-                alnum_t = re.sub(r'[^a-zA-Z0-9]', '', t)
-                if len(alnum_t) > 2 and alnum_t != t and alnum_t not in titles and alnum_t not in extra_titles:
-                    extra_titles.append(alnum_t)
-
-            if extra_titles:
-                titles += extra_titles
-
-            if title and title not in titles:
-                titles = [title] + titles
-
-            titles = source_utils.add_colon_reversed_titles(titles)
-
-            titles_pat_list = [source_utils.build_title_pattern(t) for t in titles]
-            titles_pat_list = list(dict.fromkeys(titles_pat_list))
-
-            title_pat = f"({'|'.join(titles_pat_list)})"
-
-            # Resolution pattern
-            res_pat = r'[ ._]*[(\[]?(720|1080)[pi]?[)\]]?'
-
-            res_pat = r'\b(SD|HD|UHD|2k|4k|480p?|540p?|576p?|720p?|1080[pi]?|1440p?|2160p?)\b'
-            # Pattern for commonly occurring phrases
-            custom_pat = r'\b(lektor|subbed|napisy|dubbing|polish|po?l(dub|sub)?|us|fr|de|dual|multi|p2p|web[.-]?(dl)?|remux|3d|imax)\b'
-
-            # Group name pattern (should be at the very beginning)
-            group_pat = r'^[.[][^.[\]]{3,}[.\]]'
-
-            # File extensions
-            ext_pat = self.ext_pattern
-
-            if not season and not episode:  # For movies
-                after_pat = fr"(\[\w*?\]|{res_pat}|{custom_pat}|{ext_pat}$)"
-
-                additional_filter = re.compile(
-                    rf"^(\d{{1,2}}|{year_universal_pat}|{group_pat})?[ .-]*(\W?{title_pat}((?<!\d)\d|[ .-]1)?[ ./()-]{{1,4}})+((?<=[(])\d[)])?[ .-]?[(\[]?({year_universal_pat}|{after_pat})",
-                    flags=re.I)
-
-                self.additional_filter = additional_filter
-
-            if season and episode:  # For TV shows
-                episode_universal_pat = episode_universal_pat[:-1] + r'|\b\d{2,3}\b)'
-
-                additional_filter = re.compile(
-                    rf"(^({group_pat})?|[/-]|\d{{1,2}})[ .]?(\W?{title_pat}((?<!\d)\d|[ .-]1)?[ ./()-]{{1,4}})+((?<=[(])\d[)])?[ .-]?[([]?([ .-]*({res_pat}|{year_universal_pat}|{custom_pat}))*[)\]]?[ .-]*[([]?{episode_universal_pat}",
-                    flags=re.I,
-                )
-
-                additional_filter2 = re.compile(
-                    rf"(^\d{{1,2}}\.?\W?|[([]?{episode_universal_pat2}\W*){title_pat}([ .]*[/-]|[ .]{{2,}})",
-                    flags=re.I
-                )
-
-                self.additional_filter = additional_filter
-                self.additional_filter2 = additional_filter2
+            additional_filter, additional_filter2 = source_utils.build_title_filters(
+                self.titles, title, is_episode=bool(season and episode), ext_pat=self.ext_pattern)
+            self.additional_filter = additional_filter
+            self.additional_filter2 = additional_filter2
 
             self._alias_cleans = source_utils.build_alias_cleans(self.titles)
             self._filter_cache_key = _filter_key
@@ -1191,6 +1187,8 @@ class _source:
 
         # Get current year
         current_year = int(time.strftime('%Y'))
+        episode_date: date | None = self.ffitem.date if hasattr(self, 'ffitem') else None
+        episode_year: int = episode_date.year if episode_date else 0
 
         year_universal_re = source_utils.RE_YEAR_FILENAME
         year_re = re.compile(year_pat) if year else None
@@ -1202,9 +1200,16 @@ class _source:
         year_minus_1_re = re.compile(str(int(year) - 1)) if year else None
         premiered_years = ''.join(re.findall(r'\d{4}', premiered)) if premiered else ''
         # Pre-select year/episode check as a closure — avoids evaluating constants per row
+        # an anime fansub file has the Kitsu cour episode right after the romaji title ("Sousou.no.Frieren.02")
+        kitsu_episode_re = None
+        if getattr(self, '_kitsu_episode', None):
+            local_ep, kitsu_titles = self._kitsu_episode
+            names = '|'.join(r'[ ._-]+'.join(map(re.escape, name.split())) for name in kitsu_titles)
+            kitsu_episode_re = re.compile(rf'(?:{names})[ ._-]+(?:e|ep|odcinek[ ._]?)?0*{local_ep}(?:v\d)?(?![^\W_])', re.I)
         if season and episode:
             def _passes_year_episode(fn):
-                return source_utils.filename_passes_episode(fn, season, episode, abs_ep_val)
+                return (source_utils.filename_passes_episode(fn, season, episode, abs_ep_val)
+                        or bool(kitsu_episode_re and kitsu_episode_re.search(fn)))
         elif not year and not season and not episode:
             def _passes_year_episode(fn):
                 return True
@@ -1237,7 +1242,7 @@ class _source:
                 # Check if filename matches searched title
                 if season and episode:
                     if premiered and year_universal_re.search(filename):
-                        if source_utils.check_year_in_filename(filename, year, premiered, year_in_title, current_year) is False:
+                        if source_utils.check_year_in_filename(filename, year, premiered, year_in_title, current_year, episode_year) is False:
                             continue
 
                 if (
@@ -1322,6 +1327,8 @@ class _source:
         for library_link in library_links:
             filename = self._extract_filename_from_url(library_link)
             history_filenames.add(self._decode_url_text(filename))
+        # notes store sciagaj links without the filename part, i.e. .../sciagaj/<hash>
+        history_hash_links = {library_link.rpartition('/')[0] for library_link in library_links}
 
         notes_list_cleaned = []
         removed_count = 0
@@ -1334,7 +1341,8 @@ class _source:
                 link_filename = self._decode_url_text(self._extract_filename_from_url(note_link))
 
                 if (note_filename and any(note_filename in hf for hf in history_filenames)) or \
-                        (link_filename and link_filename in history_filenames):
+                        (link_filename and link_filename in history_filenames) or \
+                        note_link in history_hash_links:
                     should_keep = True
             except (IndexError, KeyError):
                 should_keep = True
@@ -1374,6 +1382,10 @@ class _source:
                         for entry in notes_list:
                             if isinstance(entry, list) and len(entry) >= 5:
                                 original_url, download_link, filename, size, expires = entry[:5]
+                                # notes_list is newest-first (resolve prepends); keep the first
+                                # hit so a stale older re-download doesn't overwrite the live link
+                                if original_url in library_cache:
+                                    continue
                                 library_cache[original_url] = {
                                     'filename': filename,
                                     'size': size,
@@ -1494,6 +1506,8 @@ class _source:
 
     def check_and_add_on_account_sources(self, sources: List[Source], ffitem: 'FFItem', source_name: str):
         fflog(f'checking on-account status for cached sources from {source_name}')
+        # sources() is skipped on the cached path - resolve() needs these to know the filename
+        self.last_sources = sources
         try:
             self.login()
             # Refresh the transfer limit — a cached source's no_transfer flag reflects
@@ -1528,7 +1542,6 @@ class _source:
 
         pass_hash = hashlib.md5(self.user_pass.encode()).hexdigest()[:8]
         cache_key = f"{self.PROVIDER}_cookie_{self.user_name}_{pass_hash}"
-        parallel_cache_key = f"{self.PROVIDER}_cookie_parallel_{self.user_name}_{pass_hash}"
 
         try:
             var = cache.cache_get(cache_key, control.providercacheFile)
@@ -1540,32 +1553,41 @@ class _source:
             cookie_time = 0
 
         def _setup_parallel_session():
-            if not (const.sources.xtb7.parallel_sessions and self.user_name and self.user_pass):
+            if not (self.user_name and self.user_pass):
                 return
-            try:
-                pvar = cache.cache_get(parallel_cache_key, control.providercacheFile)
-                p_cookies = '' if pvar is None else pvar['value']
-                p_time = 0 if pvar is None else int(pvar.get('date', 0))
-            except Exception:
-                p_cookies = ''
-                p_time = 0
-            if p_cookies and (int(time.time()) - p_time) < (COOKIE_EXPIRATION_HOURS * 60 * 60):
-                self.web_parallel.set_cookies(p_cookies)
-                fflog('login: web_parallel ok (cached)', 0)
-            elif self.web_parallel.login(self.user_name, self.user_pass):
-                cache.cache_insert(parallel_cache_key, self.web_parallel.get_cookies(), control.providercacheFile)
-                fflog('login: web_parallel ok', 0)
-            else:
-                fflog('login: web_parallel failed', 0)
+            for index, web in enumerate(self.web_parallel):
+                # the first extra session keeps the old cache key, so its cookies survive the update
+                parallel_cache_key = f"{self.PROVIDER}_cookie_parallel{index + 1 if index else ''}_{self.user_name}_{pass_hash}"
+                try:
+                    pvar = cache.cache_get(parallel_cache_key, control.providercacheFile)
+                    p_cookies = '' if pvar is None else pvar['value']
+                    p_time = 0 if pvar is None else int(pvar.get('date', 0))
+                except Exception:
+                    p_cookies = ''
+                    p_time = 0
+                if p_cookies and (int(time.time()) - p_time) < (COOKIE_EXPIRATION_HOURS * 60 * 60):
+                    web.set_cookies(p_cookies)
+                    fflog(f'login: web_parallel[{index}] ok (cached)', 0)
+                elif web.login(self.user_name, self.user_pass):
+                    cache.cache_insert(parallel_cache_key, web.get_cookies(), control.providercacheFile)
+                    fflog(f'login: web_parallel[{index}] ok', 0)
+                else:
+                    # Its own login POST failed - reuse the (working) primary session
+                    # cookies so the parallel search doesn't run logged out.
+                    web.set_cookies(self.web.get_cookies())
+                    fflog(f'login: web_parallel[{index}] reusing primary session cookies', 0)
 
         # Check if cookies are current (less than 3 hours)
         if cookies and (int(time.time()) - cookie_time) < (COOKIE_EXPIRATION_HOURS * 60 * 60):
             self.web.set_cookies(cookies)
-            if self.user_name and self.user_name in self.web.get_account_info():
+            if self.user_name and _is_logged_in_page(self.web.get_account_info()):
                 fflog('login: ok (cached session)', 0)
                 _setup_parallel_session()
                 return
             fflog('login: cached session rejected by server, re-logging in', 0)
+            # The parallel sessions are not checked, so drop them too - most likely dead as well.
+            for index in range(len(self.web_parallel)):
+                self.store.delete(f"cookie_parallel{index + 1}_{self.user_name}_{pass_hash}")
 
         # Login user
         if self.user_name and self.user_pass:
@@ -1576,14 +1598,14 @@ class _source:
                 _setup_parallel_session()
             else:
                 fflog('login: failed')
-                control.infoDialog('Błąd logowania', f'{self.PROVIDER}', 'ERROR')
+                control.groupedInfoDialog(f'{self.PROVIDER}_login_failed', L(32849, 'Login failed'), heading=self.PROVIDER, icon='ERROR')
         else:
             fflog('login: no credentials')
-            control.infoDialog('Brak danych logowania! - sprawdź ustawienia', f'{self.PROVIDER}', 'ERROR')
+            control.groupedInfoDialog(f'{self.PROVIDER}_no_credentials', L(30314, 'No login credentials - check settings'), heading=self.PROVIDER, icon='ERROR')
 
-    def _fetch_remaining_limit(self) -> None:
+    def _fetch_remaining_limit(self, web: WebClient | None = None) -> None:
         try:
-            limit_info_html = self.web.get_account_info()
+            limit_info_html = (web or self.web).get_account_info()
             limit_info_div = client.parseDOM(limit_info_html, 'div', attrs={'class': 'textPremium'})
             limit_info_b = client.parseDOM(limit_info_div, 'b')
             if limit_info_b:

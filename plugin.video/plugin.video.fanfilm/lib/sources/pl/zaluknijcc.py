@@ -20,6 +20,7 @@ from lib.ff.client import parseDOM
 from lib.ff.source_utils import setting_cookie, detect_script, DEFAULT_UA, search_queries_extended
 from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
+from lib.kolang import L
 
 if TYPE_CHECKING:
     from lib.sources import SourceItem, SourceTitleAlias
@@ -168,6 +169,7 @@ class source:
             fflog(f'unexpected status code: {html.status_code}')
             if html.status_code == 403:
                 fflog('likely Cloudflare challenge active')
+                control.groupedInfoDialog('zaluknij_cf_expired', L(32848, 'Refresh cookies'), heading='zaluknij.cc', icon='ERROR')
                 # fflog(f'{req.text=}')
                 return
 
@@ -244,6 +246,7 @@ class source:
             fflog(f'unexpected status code: {req.status_code}')
             if req.status_code == 403:
                 fflog('likely Cloudflare challenge active')
+                control.groupedInfoDialog('zaluknij_cf_expired', L(32848, 'Refresh cookies'), heading='zaluknij.cc', icon='ERROR')
             return
 
         html = req.text

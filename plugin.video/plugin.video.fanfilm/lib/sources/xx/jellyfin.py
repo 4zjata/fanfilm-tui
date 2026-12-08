@@ -71,6 +71,7 @@ class MediaStream(TypedDict):           # PlaybackInfo → MediaSources[].MediaS
 class MediaSource(TypedDict):
     Name: NotRequired[str]
     Size: NotRequired[int]
+    IsRemote: NotRequired[bool]
     MediaStreams: NotRequired[list[MediaStream]]
 
 
@@ -83,32 +84,28 @@ class JellyServer(TypedDict):
     token: str
     user_id: str
     server_name: str
+    pattern: str
 
 
 jellycon_plugin = 'plugin.video.jellycon'
 jellycon_enabled = control.condVisibility(f"System.AddonIsEnabled({jellycon_plugin})")
 jellyfin_plugin = 'plugin.video.jellyfin'
 jellyfin_enabled = control.condVisibility(f"System.AddonIsEnabled({jellyfin_plugin})")
-if jellycon_enabled:
-    CACHE_NAME = 'auth.json'
-    jelly_pattern = f"plugin://{jellycon_plugin}/?item_id={{}}&mode=PLAY"
-    jelly_plugin = jellycon_plugin
-    plugin_active = True
-    icon = xbmcaddon.Addon(jellycon_plugin).getAddonInfo('icon')
 
-elif jellyfin_enabled:
-    CACHE_NAME = 'data.json'
-    jelly_pattern = f'plugin://{jellyfin_plugin}/?id={{}}&mode=play&server=None'
-    jelly_plugin = jellyfin_plugin
-    plugin_active = True
+plugin_active = jellycon_enabled or jellyfin_enabled
+
+jellycon_pattern = f"plugin://{jellycon_plugin}/?item_id={{}}&mode=PLAY" if jellycon_enabled else None
+jellyfin_pattern = f'plugin://{jellyfin_plugin}/?id={{}}&mode=play&server=None' if jellyfin_enabled else None
+
+if jellyfin_enabled:
     icon = xbmcaddon.Addon(jellyfin_plugin).getAddonInfo('icon')
+elif jellycon_enabled:
+    icon = xbmcaddon.Addon(jellycon_plugin).getAddonInfo('icon')
 else:
-    CACHE_NAME = '---'
-    jelly_pattern = '---'
-    jelly_plugin = '---'
-    plugin_active = False
+    icon = None
 
-JELLYFIN_PATH = f"special://profile/addon_data/{jelly_plugin}/"
+JELLYCON_PATH = f"special://profile/addon_data/{jellycon_plugin}/" if jellycon_enabled else None
+JELLYFIN_PATH = f"special://profile/addon_data/{jellyfin_plugin}/" if jellyfin_enabled else None
 
 # ISO 639-2 (pol/eng) → 2-literowy kod FanFilm
 LANG_ISO = {'pol': 'pl', 'pl': 'pl', 'eng': 'en', 'en': 'en'}
@@ -129,7 +126,6 @@ class source:
         self.domains = ['jellyfin']
         self.search_url = '{server}/Search/Hints?searchTerm={query}'
         self.item_info_url = '{server}/Items/{ItemID}/PlaybackInfo?userId={User_ID}'
-        self.jellyfin_pattern = jelly_pattern
         self.session = requests.session()
         self.cache_status = False
         self.servers = []
@@ -196,7 +192,7 @@ class source:
             if not self.cache_status:
                 return sources
             for server in self.servers:
-                headers = {'X-Emby-Token': server['token'],
+                headers = {**self._auth_headers(server['token']),
                            'content-type': 'application/json'
                            }
                 if 'tvshowtitle' in url:
@@ -273,6 +269,11 @@ class source:
     # ── helpers ────────────────────────────────────────────────────────────
 
     @staticmethod
+    def _auth_headers(token: str) -> dict[str, str]:
+        # Jellyfin 12 rejects the legacy X-Emby-Token header (401); this form works on 10.x too
+        return {'Authorization': f'MediaBrowser Client="FanFilm", Device="Kodi", DeviceId="fanfilm", Version="1", Token="{token}"'}
+
+    @staticmethod
     def _norm_lang(code: str) -> str:
         code = (code or '').lower()
         return LANG_ISO.get(code, code[:2])
@@ -341,10 +342,11 @@ class source:
             'source': server['server_name'],
             'quality': quality,
             'language': lang,
-            'url': self.jellyfin_pattern.format(item_id),
+            'url': server['pattern'].format(item_id),
             'info': info,
             'info2': info2,
-            'size': convert_size(media_source.get('Size')),
+            # remote (.strm) items report the size of the .strm file itself, e.g. 50 B
+            'size': convert_size(None if media_source.get('IsRemote') else media_source.get('Size')),
             'direct': True,
             'debridonly': False,
             'icon': icon,
@@ -352,42 +354,69 @@ class source:
         }
 
     def get_jellyfin_cache(self) -> list[JellyServer] | None:
-
-        cache_path = xbmcvfs.translatePath(JELLYFIN_PATH) or JELLYFIN_PATH
         self.cache_status = False
+        servers: list[JellyServer] = []
 
-        try:
-            cache = xbmcvfs.File(cache_path + CACHE_NAME)
-        except FileNotFoundError:
-            fflog('not logged in to Jellycon plugin')
-            return None
-        cached_data = cache.read()
-        cached_data = json.loads(cached_data)
-        cache.close()
         if jellycon_enabled:
             try:
-                settings = ET.parse(cache_path + 'settings.xml')
-                user = settings.find('./setting[@id="username"]').text
-                server = settings.find('./setting[@id="server_address"]').text
+                servers.extend(self._get_jellycon_servers())
             except Exception:
-                fflog('missing user/server data — check Jellycon settings')
-                return None
-            cache_data = cached_data.get(user)
-            server_name = self.session.get(f'{server}/System/Info',
-                                           headers={'X-Emby-Token': cache_data['token']}).json()
-            cache_data.update({'server_address': server,
-                               'server_name': server_name['ServerName']})
-            cache_data = [cache_data]
-        elif jellyfin_enabled:
+                fflog('Jellycon: failed to read cache')
+                log_exc()
+
+        if jellyfin_enabled:
             try:
-                cache_data = [{'server_address': i['address'],
-                               'token': i['AccessToken'],
-                               'user_id': i['UserId'],
-                               'server_name': i['Name']}
-                              for i in cached_data['Servers'] if 'AccessToken' in i]
-            except IndexError:
-                print('missing user/server data — check Jellyfin settings')
-                return None
+                servers.extend(self._get_jellyfin_servers())
+            except Exception:
+                fflog('Jellyfin: failed to read cache')
+                log_exc()
+
+        if not servers:
+            return None
         self.cache_status = True
-        return cache_data
+        return servers
+
+    def _get_jellycon_servers(self) -> list[JellyServer]:
+        cache_path = xbmcvfs.translatePath(JELLYCON_PATH) or JELLYCON_PATH
+        try:
+            cache = xbmcvfs.File(cache_path + 'auth.json')
+        except FileNotFoundError:
+            fflog('Jellycon: not logged in')
+            return []
+        cached_data = json.loads(cache.read())
+        cache.close()
+
+        settings_xml = ET.parse(cache_path + 'settings.xml')
+        user = settings_xml.find('./setting[@id="username"]').text
+        server_address = settings_xml.find('./setting[@id="server_address"]').text
+        cache_data = cached_data.get(user)
+        if not cache_data:
+            fflog('Jellycon: user not found in cache')
+            return []
+        server_name = self.session.get(f'{server_address}/System/Info',
+                                       headers=self._auth_headers(cache_data.get('token'))).json()
+        return [{
+            'server_address': server_address,
+            'token': cache_data.get('token'),
+            'user_id': cache_data.get('user_id', ''),
+            'server_name': server_name['ServerName'],
+            'pattern': jellycon_pattern,
+        }]
+
+    def _get_jellyfin_servers(self) -> list[JellyServer]:
+        cache_path = xbmcvfs.translatePath(JELLYFIN_PATH) or JELLYFIN_PATH
+        try:
+            cache = xbmcvfs.File(cache_path + 'data.json')
+        except FileNotFoundError:
+            fflog('Jellyfin: not logged in')
+            return []
+        cached_data = json.loads(cache.read())
+        cache.close()
+        return [{
+            'server_address': entry['address'],
+            'token': entry['AccessToken'],
+            'user_id': entry['UserId'],
+            'server_name': entry['Name'],
+            'pattern': jellyfin_pattern,
+        } for entry in cached_data.get('Servers', []) if 'AccessToken' in entry]
 

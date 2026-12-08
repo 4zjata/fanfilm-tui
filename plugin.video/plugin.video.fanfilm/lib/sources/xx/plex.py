@@ -346,12 +346,6 @@ class source:
 
         medias = video.findall('./Media')
 
-        # >>> TEMP DEBUG XML — USUNĄĆ przed wydaniem (zrzut samych <Media> do logu) >>>
-        media_xml = ''.join(ET.tostring(media, encoding='unicode') for media in medias)
-        fflog('\n===== PLEX XML DUMP [{key}] {title!r} =====\n{xml}===== /PLEX XML DUMP ====='.format(
-            key=metadata_key, title=video.get('title'), xml=media_xml))
-        # <<< TEMP DEBUG XML — USUNĄĆ przed wydaniem <<<
-
         # struktura każdego itemu - żeby wyłapać też kształty inne niż "brak <Part>"
         media_summary = [
             {

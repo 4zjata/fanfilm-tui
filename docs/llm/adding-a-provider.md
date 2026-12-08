@@ -187,7 +187,8 @@ Nie porównuj surowych stringów. Użyj:
    'nowyserwis.com': {'cf_clearance': 'nowyserwis.cookies_cf', ':user_agent': 'nowyserwis.user_agent'},
    ```
 3. Dodaj host do `@match` w `web/mod/fanfilm.user.js` (żeby userscript łapał tam cookie).
-   Mechanizm: user przechodzi CF w przeglądarce → userscript POST-uje cookie na :8663 → `settings.set`.
+   Mechanizm: user instaluje skrypt z lokalnej strony (token profilu), przechodzi CF
+   w przeglądarce → userscript POST-uje cookie na :8663 z Bearer → `settings.set`.
    (Szczegóły: [`../cloudflare_bypass_guide.md`](../cloudflare_bypass_guide.md).)
 
 **Konto (login/hasło):**
@@ -224,7 +225,7 @@ ustaw w `settings.xml`/`tui/app.py::setup_settings`.
 - [ ] `movie()` i/lub `tvshow()`+`episode()` zwracają uchwyt; `sources()` zwraca `SourceItem` z `url`+`quality`.
 - [ ] `url` jest embedem znanego hosta (resolveurl) LUB bezpośrednim plikiem (+nagłówki); `direct` ustawione poprawnie.
 - [ ] `resolve()` = pass-through, chyba że serwis wymaga custom (API/token) → wtedy zwraca grywalny URL.
-- [ ] Importy z `lib.ff.*` (nie `lib.resolvers.*` — u nas jest `lib.ff.resolve_utils`).
+- [ ] Importy z `lib.ff.*`/`lib.resolvers.*` działają przez bootstrap natywny.
 - [ ] `@fflog_exc` na metodach sieciowych (provider nie może crashować orkiestratora).
 - [ ] CF? → `setting_cookie` + wpis w `const.web_server.cookies` + `@match` w userscripcie.
 - [ ] Konto? → `username/password` z ustawień + klucze w `settings.xml`.
@@ -240,7 +241,7 @@ ustaw w `settings.xml`/`tui/app.py::setup_settings`.
   tylko dla wybranego.
 - ❌ Dopasowanie po surowym tytule — użyj `cleantitle` + rok + id.
 - ❌ Zwracanie martwych/niepełnych URL bez `://` — `sources_with_links()` je odsieje, ale lepiej nie generować.
-- ❌ Import resolvera z `lib.resolvers.cloudnestra/swish` (to layout upstream) — u nas `lib.ff.resolve_utils`.
+- Zachowuj aktualne importy `lib.resolvers.*` z upstream; są dostępne także w TUI.
 
 ---
 

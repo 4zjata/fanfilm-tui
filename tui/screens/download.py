@@ -31,6 +31,11 @@ class DownloadScreen(Screen):
             self.timer.stop()
         self.app.pop_screen()
 
+    def on_unmount(self):
+        self.cancelled = True
+        if self.timer:
+            self.timer.stop()
+
     def compose(self) -> ComposeResult:
         with Vertical(id="download-pane"):
             yield Label(f"Rozpoczynanie pobierania...", id="dl-title")
@@ -168,7 +173,15 @@ class DownloadScreen(Screen):
                 except:
                     is_debug_mode = settings.getString("tui.advanced_mode") == "true"
 
-                download(dname, year, image, downinfo, resolved, is_season_download=is_season_download, is_debug_mode=is_debug_mode, blocking=True)
+                def refresh_source():
+                    if self.cancelled:
+                        return None
+                    fresh = sources()
+                    fresh.getConstants(ffitem=chosen_source.ffitem)
+                    return fresh.resolve_source(chosen_source)
+
+                download(dname, year, image, downinfo, resolved, is_season_download=is_season_download, is_debug_mode=is_debug_mode, blocking=True,
+                         cancel_cb=lambda: self.cancelled, re_resolve_cb=refresh_source)
         except Exception as e:
             print(f"Error in start_download: {e}", file=sys.stderr)
             import traceback

@@ -9,6 +9,13 @@ downloads_test/
 .vscode/
 *.svg
 *.png
+!plugin.video/plugin.video.fanfilm/icon.png
+!plugin.video/script.module.resolveurl/resources/**/*.png
+dist/
+build/
+.pytest_cache/
+.ruff_cache/
+.upstream-cache/
 scratch/
 downloads/
 *.mp4

@@ -12,11 +12,12 @@ import re
 from html import unescape
 
 from lib.ff import requests
-from lib.ff import source_utils, client, cleantitle
+from lib.ff import control, source_utils, client, cleantitle
 from lib.ff.item import FFItem
 from lib.ff.source_utils import setting_cookie, DEFAULT_UA
 from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
+from lib.kolang import L
 
 if TYPE_CHECKING:
     from lib.sources import SourceItem, SourceTitleAlias
@@ -42,6 +43,7 @@ class source:
             }
         if UA := settings.getString('cdahd.user_agent').strip(' "\''):
             self.headers.update({'User-Agent': UA})
+        self.session = requests.Session()
 
     # ── public api ─────────────────────────────────────────────────────────
 
@@ -64,7 +66,7 @@ class source:
             headers = self.headers.copy()
             headers.update({'Referer': self.base_link})
 
-            result = requests.get(url, cookies=cookies_dict, headers=headers)
+            result = self.session.get(url, cookies=cookies_dict, headers=headers)
             if not result:
                 fflog(f'request failed: {result=}')
                 return
@@ -217,7 +219,7 @@ class source:
                     url = self.base_link
                     headers = self.headers.copy()
                     headers.update({'Referer': self.base_link})
-                    result = requests.get(url, cookies=cookies_dict, headers=headers, params=params).text
+                    result = self.session.get(url, cookies=cookies_dict, headers=headers, params=params).text
                     if 'rak wynik' in result:
                         fflog(f"[{idx+1}/{len(titles)}] no results for title='{title}' (params={params})")
                         continue
@@ -232,6 +234,7 @@ class source:
                     except Exception:
                         if '<title>Just a moment...</title>' in result:
                             fflog(f'[{idx+1}/{len(titles)}] Cloudflare challenge for "{title}" — aborting search')
+                            control.groupedInfoDialog('cdahd_cf_expired', L(32848, 'Refresh cookies'), heading='cda-hd.cc', icon='ERROR')
                             return None  # no point retrying; also avoids caching the result
                         fflog(f'[{idx+1}/{len(titles)}] parse error for "{title}"')
                         fflog_exc()
@@ -282,7 +285,7 @@ class source:
         headers = self.headers.copy()
         headers.update({'Referer': self.base_link})
 
-        result = requests.get(url, cookies=cookies_dict, headers=headers)
+        result = self.session.get(url, cookies=cookies_dict, headers=headers)
         if not result:
             fflog(f'{result=}')
             return None

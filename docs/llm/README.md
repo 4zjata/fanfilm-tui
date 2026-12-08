@@ -38,16 +38,17 @@ fanfilm-tui/
 │   ├── app.py                        ← FanFilmApp(App) — root, on_mount, ustawienia, crash-guard
 │   ├── environment.py                ← BOOTSTRAP (sys.path, mocki Kodi, FAKE=True) — importowany PIERWSZY
 │   ├── screens/                      ← ekrany: home, scraping, source_select, stream, download, ...
-│   ├── trackers.py                   ← monkeypatch downloadera + DownloadProgressTracker + season worker
+│   ├── trackers.py                   ← listener postępu + DownloadProgressTracker + season worker
 │   ├── helpers.py                    ← rate_source, play_in_mpv, resolve_first_working, progress DB
 │   ├── server.py                     ← CloudflareServer (port 8663) — odbiera cookie z userscriptu
 │   └── qbittorrent.py, discord_rpc.py
 │
 └── plugin.video/plugin.video.fanfilm/  ← STARY addon (rdzeń logiki, wciąż na sys.path)
     ├── lib/ff/                       ← rdzeń: sources.py (orkiestrator), downloader.py, resolve_utils, ...
-    ├── lib/sources/{pl,en,xx}/       ← ~68 providerów-scraperów (jeden plik = jeden lub kilka serwisów)
+    ├── lib/sources/{pl,en,xx}/       ← 76 rejestracji providerów (jeden plik = jeden lub kilka serwisów)
+    ├── lib/resolvers/                ← aktualne współdzielone resolvery FanFilm (m.in. Swish i Mint)
     ├── lib/native/                   ← WARSTWA NATYWNA zastępująca Kodi (kodi_shim, vfs, state, ...)
-    ├── lib/3rd/                      ← wendorowane libki (resolveurl z ~100 resolverami hostingów)
+    ├── lib/3rd/                      ← wendorowane libki (ResolveURL 5.1.213, 225 resolverów)
     ├── lib/api/                      ← klienty API (anilist, justwatch, ...)
     ├── const.py                      ← wielka konfiguracja/stałe (const.*)
     └── resources/settings.xml        ← definicje ustawień + wartości domyślne
@@ -80,8 +81,8 @@ FanFilmApp().run()
 ```
 
 `tui/environment.py` robi (w tej kolejności):
-1. Dodaje repo root + `plugin.video/plugin.video.fanfilm` do `sys.path`.
-2. **Przekierowuje `sys.stdout`/`sys.stderr` do pliku `fanfilm_tui.log`** (bo Textual zajmuje terminal).
+1. Wybiera/zakłada profil (`--profile`, `FF_PROFILE_DIR`, profil legacy lub XDG); obsługuje także zasoby zainstalowanego wheel.
+2. **Przekierowuje `sys.stdout`/`sys.stderr` do pliku `fanfilm_tui.log` w profilu** (bo Textual zajmuje terminal).
 3. `import lib; lib.FAKE = True` → podstawia natywną platformę zamiast Kodi.
 4. `from lib.native import compat; compat.apply()` — łatki.
 5. Ustawia `threading.excepthook`/`sys.excepthook` → logują do fflog (crashe wątków nie psują ekranu).
@@ -143,7 +144,9 @@ Szczegóły: [`scraping-and-resolve.md`](scraping-and-resolve.md), [`downloading
 
 ## 6. Providery (lib/sources/{pl,en,xx})
 
-- **~68 plików**, wykrywane automatycznie przez `scan_source_modules()` (`lib/sources/__init__.py`).
+- **76 rejestracji**, wykrywane przez `scan_source_modules()` (`lib/sources/__init__.py`).
+  Importy są kwalifikowane jako `lib.sources.<grupa>.<moduł>`; błędy importu/konstruktora
+  są dostępne przez `source_load_errors()` oraz `fanfilm-tui --check`.
   Grupa = folder języka: `pl`, `en`, `xx` (platformowe/osobiste: plex, jellyfin, iptv, archive.org...).
 - Provider to klasa `source`/`Provider` (albo funkcja `register(sources, group)`) implementująca:
   `movie(...)`, `tvshow(...)`+`episode(...)`, `sources(url, hostDict, hostprDict)`, `resolve(url)`.
@@ -163,9 +166,10 @@ Szczegóły: [`scraping-and-resolve.md`](scraping-and-resolve.md), [`downloading
 
 Część serwisów jest za Cloudflare — zwykłe requesty dostają 403. Rozwiązanie (wbudowane):
 1. TUI startuje **CloudflareServer na porcie 8663** (`tui/server.py`, z `FanFilmApp.on_mount`).
-2. Użytkownik instaluje **userscript** `web/mod/fanfilm.user.js` (serwowany pod `http://localhost:8663`).
+2. Użytkownik instaluje **userscript z lokalnej strony** `http://127.0.0.1:8663/`.
+   Serwowany skrypt zawiera prywatny token profilu; surowy plik repo nie jest sparowany.
 3. Userscript (@match na CF-hosty) łapie `cf_clearance` + `user_agent` z prawdziwej przeglądarki
-   (gdzie CF przepuściło) i **POST-uje** na `127.0.0.1:8663/cookies`.
+   (gdzie CF przepuściło) i **POST-uje** na `127.0.0.1:8663/cookies` z nagłówkiem Bearer.
 4. Serwer mapuje cookie → ustawienie wg `const.tune.service.web_server.cookies` i robi `settings.set`.
 5. Provider czyta cookie przez `source_utils.setting_cookie('zaluknij.cookies_cf', 'cf_clearance')`.
 
@@ -177,8 +181,9 @@ userscript w realnej przeglądarce). Pełny opis: [`../cloudflare_bypass_guide.m
 ## 8. Konwencje pracy i częste zadania
 
 ### Uruchamianie / testy
-- **Python: `.venv/bin/python`** (repo używa Pythona 3.13 z `.venv`; systemowy jest inny).
-- Testy: `.venv/bin/python -m pytest tests/ -m "not network"` (offline; ~59 testów).
+- **Python: 3.12+**, `.venv/bin/python`; CI sprawdza 3.12, 3.13 i 3.14.
+- Setup: `uv sync --frozen --extra dev`. Kontrole: `make check`, `make test`, `make package-check`.
+- Testy: `.venv/bin/python -m pytest tests/ -m "not network"` (offline, tymczasowy profil).
   Sieciowe: bez `-m` lub `-m network` (marker `network` w `pyproject.toml`).
 - Uruchomienie apki: `fanfilm-tui` (console-script) lub `python fanfilm_tui.py` (wymaga terminala/TTY).
 - Audyt providerów: `.venv/bin/python scripts/provider_health.py --all-providers --titles movie --resolve 1`
@@ -193,14 +198,14 @@ userscript w realnej przeglądarce). Pełny opis: [`../cloudflare_bypass_guide.m
 5. **Nie pisz surowo do `fanfilm_tui.log`** — używaj `fflog`.
 
 ### Jak dodać/zsynchronizować providera z upstream
-Upstream: `repository.fanfilm-main/` (lub pobierz paczkę `plugin.video.fanfilm-<wersja>.zip`).
-1. Porównaj: `diff <(grep -hE '^(import|from)' UPSTREAM) <(grep ... LOCAL)` + policz `xbmc*` refy.
-2. Jeśli 0 różnic w imporcie i 0 (lub tylko shimowane) `xbmc*` → **bezpieczna podmiana** pliku.
-3. Uwaga na rozjazd ścieżek: upstream importuje resolvery z `lib.resolvers.cloudnestra/swish`,
-   a u nas są **skonsolidowane w `lib.ff.resolve_utils`** — popraw import po podmianie.
-4. Zachowaj lokalne dodatki (nasze providery spoza upstream: torrentio, seadex, vidlink, playimdb...)
-   i lokalne funkcje w `source_utils.py`.
-5. Zweryfikuj: import providera + `provider_health.py --only <name>` (przed/po).
+Piny i sumy kontrolne: `upstream.json`. Workflow: [`../upstream-maintenance.md`](../upstream-maintenance.md).
+1. `scripts/sync_upstream.py --check` sprawdza wersję opublikowanego addonu.
+2. Po zmianie pinów użyj `--prepare DIR`: trzystronne scalenie trafia do stagingu, zachowuje
+   lokalne zmiany/usunięcia i raportuje konflikty. Sam skrypt nie edytuje checkoutu.
+3. `lib.resolvers.*` jest dostępne natywnie. Zachowuj aktualne importy upstream; stare
+   punkty wejścia Swish w `lib.ff.resolve_utils` delegują do nowego resolvera.
+4. Zachowaj providery forka oraz native/shim, callbacki pobierania i zapis profilu.
+5. Zweryfikuj offline, z zainstalowanego wheel, i przez `provider_health.py --only <name>`.
 
 ### Jak zweryfikować zmianę „na żywo"
 Najtaniej: `scripts/provider_health.py` (real scrape). Do rozwiązywania: `sf.resolve_source(src)`.
@@ -229,7 +234,7 @@ Do pobierania: silnik ma testy na lokalnym flaky-serwerze (`tests/test_http_down
 - Gałąź robocza: `decouple-kodi` (odsprzęganie od Kodi, Stage 0–7; niezmergowane do `master`).
 - Przeszła duża sesja „reliability": instrumentacja scraperów (ProviderReport), harness zdrowia,
   auto-fallback rozwiązywania, utwardzony silnik pobierania (resume/retry/segmenty), globalny
-  crash-guard, i **sync ~30 scraperów z upstream 2026.07.23.1**. Szczegóły w commit-log
-  (`feat(sources)/feat(downloader)/feat(tui)`).
+  crash-guard. Aktualna integracja: **FanFilm 2026.10.03.1 + ResolveURL 5.1.213**,
+  trzystronna baza 2026.07.23.1. Zapis zmian: `docs/upstream-changes.json`.
 - Testy pisane pod te podsystemy: `tests/test_{scrape_report,filman_episode_lookup,provider_health,
   resolve_fallback,http_download,crash_guard}.py`.

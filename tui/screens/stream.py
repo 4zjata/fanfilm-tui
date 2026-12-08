@@ -46,6 +46,11 @@ class StreamScreen(Screen):
         self.notify("Anulowano strumieniowanie torrenta", severity="warning")
         self.app.pop_screen()
 
+    def on_unmount(self):
+        self.cancelled = True
+        if self.progress_timer:
+            self.progress_timer.stop()
+
     def update_progress(self, percent):
         try:
             bar = self.query_one("#stream-bar", ProgressBar)
@@ -56,8 +61,8 @@ class StreamScreen(Screen):
     @work(thread=True)
     def start_streaming(self):
         try:
-            import shutil
-            if not shutil.which("mpv"):
+            from tui.external_tools import find_tool
+            if not find_tool("mpv"):
                 self.app.call_from_thread(self.notify, "Brak odtwarzacza 'mpv' w systemie. Zainstaluj go, aby korzystać ze streamingu.", severity="error")
                 self.app.call_from_thread(self.app.pop_screen)
                 return

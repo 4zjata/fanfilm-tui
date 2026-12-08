@@ -818,10 +818,6 @@ msgctxt "#32812"
 msgid "criterion 4"
 msgstr ""
 
-msgctxt "#32814"
-msgid "Library collection update settings"
-msgstr ""
-
 msgctxt "#32816"
 msgid "Max number of python threads"
 msgstr ""
@@ -1866,18 +1862,6 @@ msgctxt "#30313"
 msgid "InputStream Helper Settings"
 msgstr ""
 
-msgctxt "#30314"
-msgid "Update Trakt collection"
-msgstr ""
-
-msgctxt "#30315"
-msgid "Update TMDB collection"
-msgstr ""
-
-msgctxt "#30350"
-msgid "Update IMdb collection"
-msgstr ""
-
 msgctxt "#30353"
 msgid "User agent"
 msgstr ""
@@ -2518,10 +2502,6 @@ msgctxt "#30510"
 msgid "Show anime category in main menu"
 msgstr ""
 
-msgctxt "#30511"
-msgid "Desu-online"
-msgstr ""
-
 msgctxt "#30512"
 msgid "Docchi"
 msgstr ""
@@ -2624,14 +2604,6 @@ msgstr ""
 
 msgctxt "#30537"
 msgid "Episode groups"
-msgstr ""
-
-msgctxt "#30538"
-msgid "Update MDBList collection"
-msgstr ""
-
-msgctxt "#30539"
-msgid "Update Own Favorites"
 msgstr ""
 
 msgctxt "#30540"
@@ -3034,14 +3006,178 @@ msgctxt "#30624"
 msgid "StreamIMDB"
 msgstr ""
 
-msgctxt "#30625"
-msgid "Vidzee"
+msgctxt "#30629"
+msgid "Show changelog after update"
 msgstr ""
 
-msgctxt "#30626"
-msgid "VixSrc"
-msgstr "VixSrc"
+msgctxt "#30630"
+msgid "IMDb"
+msgstr ""
 
-msgctxt "#30627"
-msgid "VidLink"
-msgstr "VidLink"
+msgctxt "#30631"
+msgid "You can disable this notification in Settings -> Maintenance."
+msgstr ""
+
+msgctxt "#30632"
+msgid "Titles"
+msgstr ""
+
+msgctxt "#30633"
+msgid "People"
+msgstr ""
+
+msgctxt "#30634"
+msgid "Changelog"
+msgstr ""
+
+msgctxt "#30635"
+msgid "Trakt Featured"
+msgstr ""
+
+msgctxt "#30636"
+msgid "Trakt History"
+msgstr ""
+
+msgctxt "#30637"
+msgid "Trakt Rated"
+msgstr ""
+
+msgctxt "#30638"
+msgid "Trakt Progress"
+msgstr ""
+
+msgctxt "#30639"
+msgid "Trakt Calendarium"
+msgstr ""
+
+msgctxt "#30640"
+msgid "Next episodes"
+msgstr ""
+
+msgctxt "#30199"
+msgid "Vixsrc"
+msgstr ""
+
+msgctxt "#30294"
+msgid "GB7"
+msgstr ""
+
+msgctxt "#30520"
+msgid "Lycoris Cafe"
+msgstr ""
+
+msgctxt "#30596"
+msgid "Megacloudx"
+msgstr ""
+
+msgctxt "#30597"
+msgid "Vidcore"
+msgstr ""
+
+msgctxt "#30598"
+msgid "SerialeVIP"
+msgstr ""
+
+msgctxt "#30614"
+msgid "Vaplayer"
+msgstr ""
+
+msgctxt "#30601"
+msgid "MaxVOD.tv"
+msgstr ""
+
+msgctxt "#30603"
+msgid "NetMirror OTP code"
+msgstr ""
+
+msgctxt "#30615"
+msgid "Get a fresh code from netmirror.gg/tv (valid a few minutes) and paste it here if sources stop working - the site occasionally blocks automatic fetching."
+msgstr ""
+
+msgctxt "#30616"
+msgid "Novahd"
+msgstr ""
+
+msgctxt "#30617"
+msgid "MioroSubs"
+msgstr ""
+
+msgctxt "#30641"
+msgid "KissKH"
+msgstr ""
+
+msgctxt "#30642"
+msgid "Pairing successful."
+msgstr ""
+
+msgctxt "#30643"
+msgid "NetMirror: Enter OTP code"
+msgstr ""
+
+msgctxt "#30543"
+msgid "4KHDHub"
+msgstr ""
+
+msgctxt "#30602"
+msgid "FluxTV"
+msgstr ""
+
+msgctxt "#30611"
+msgid "MovieBox"
+msgstr ""
+
+msgctxt "#30644"
+msgid "RiveStream"
+msgstr ""
+
+msgctxt "#30645"
+msgid "CineSU"
+msgstr ""
+
+msgctxt "#30646"
+msgid "Select lists to sync to library"
+msgstr ""
+
+msgctxt "#30647"
+msgid "IMDb Rated"
+msgstr ""
+
+msgctxt "#30648"
+msgid "Preview selected lists"
+msgstr ""
+
+msgctxt "#30649"
+msgid "Update selected lists"
+msgstr ""
+
+msgctxt "#30650"
+msgid "{title} - selected {selected} of {total}"
+msgstr ""
+
+msgctxt "#30651"
+msgid "other"
+msgstr ""
+
+msgctxt "#30652"
+msgid "Sync started..."
+msgstr ""
+
+msgctxt "#32848"
+msgid "Refresh cookies"
+msgstr ""
+
+msgctxt "#32849"
+msgid "Login failed"
+msgstr ""
+
+msgctxt "#32850"
+msgid "Refresh the OTP code in settings."
+msgstr ""
+
+msgctxt "#30314"
+msgid "No login credentials - check settings"
+msgstr ""
+
+msgctxt "#30315"
+msgid "Filmu"
+msgstr ""

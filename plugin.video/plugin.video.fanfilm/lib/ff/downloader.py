@@ -29,6 +29,12 @@ except ImportError:
 # Semaphore for controlling concurrent downloads
 _download_semaphore = None
 _download_semaphore_lock = threading.Lock()
+_progress_listeners = []
+
+
+def register_progress_listener(listener):
+    if listener not in _progress_listeners:
+        _progress_listeners.append(listener)
 
 def get_download_semaphore():
     global _download_semaphore
@@ -70,7 +76,12 @@ def makeLegalFilename(name):
 def database_connection(db_path):
     conn = None
     try:
-        conn = database.connect(db_path)
+        conn = database.connect(db_path, timeout=30.0)
+        try:
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=30000")
+        except Exception:
+            pass
         yield conn
     finally:
         if conn:
@@ -142,12 +153,13 @@ def log_download_result(dest, title, url, headers, status, reason, is_season_dow
     except Exception as e:
         print(f"DEBUG: Failed to write download log: {e}")
 
-def download(name, year, image, downinfo, url, is_season_download=False, is_debug_mode=False, blocking=False):
+def download(name, year, image, downinfo, url, is_season_download=False, is_debug_mode=False, blocking=False, *, cancel_cb=None, re_resolve_cb=None):
     if not url:
         return
 
     if not isinstance(url, str):
         url = url[0]
+    url = url.removeprefix('isa+')
 
     try:
         headers = dict(parse_qsl(url.rsplit("|", 1)[1]))
@@ -192,7 +204,7 @@ def download(name, year, image, downinfo, url, is_season_download=False, is_debu
     transname += (f".{d}" if (d := makeLegalFilename(downinfo).lstrip('.')) else "") if downinfo else ""
     transname = f"{transname}.{ext}"
     display_manager = settings.getBool("download.show_manager")
-    doDownload(url, dest, name, image, json.dumps(headers), transname, season, ext, display_manager=display_manager, is_season_download=is_season_download, is_debug_mode=is_debug_mode, blocking=blocking)
+    return doDownload(url, dest, name, image, json.dumps(headers), transname, season, ext, display_manager=display_manager, is_season_download=is_season_download, is_debug_mode=is_debug_mode, blocking=blocking, cancel_cb=cancel_cb, re_resolve_cb=re_resolve_cb)
 
 def _ensure_directory_exists(dest):
     levels = ["../../../..", "../../..", "../..", ".."]
@@ -210,15 +222,24 @@ def _get_file_extension(url):
     chosen = ext if ext in valid else "mp4"
     return chosen
 
+def _is_manifest_url(url):
+    plain_url = url.removeprefix('isa+').split('|', 1)[0]
+    return '.m3u8' in plain_url.lower() or urlparse(plain_url).path.lower().endswith('.mpd')
+
 def getResponse(url, headers, size, requests_test_only=False):
     try:
+        headers = dict(headers)
         if size > 0:
             headers["Range"] = f"bytes={size}-"
         timeout = (10, 30)
         if requests_test_only:
-            resp = requests.head(url, headers=headers, verify=False, allow_redirects=True, timeout=timeout)
+            resp = requests.head(url, headers=headers, allow_redirects=True, timeout=timeout)
+            if not 200 <= resp.status_code < 300 or not resp.headers.get('Content-Length'):
+                resp.close()
+                resp = requests.get(url, headers={**headers, 'Range': 'bytes=0-0'}, stream=True, allow_redirects=True, timeout=timeout)
+            resp.close()
         else:
-            resp = requests.get(url, headers=headers, verify=False, stream=True, timeout=timeout)
+            resp = requests.get(url, headers=headers, stream=True, timeout=timeout)
         return resp
     except Exception:
         fflog_exc()
@@ -258,7 +279,7 @@ def probe_media_streams(url_or_path, headers=None):
             cmd.extend(["-headers", headers_str])
             
     cmd.append(url_or_path)
-    print(f"DEBUG: Running ffprobe command: {cmd}")
+    fflog("Probing media streams with ffprobe")
     try:
         res = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=15)
         if res.returncode == 0:
@@ -409,16 +430,68 @@ def parse_speed_to_mb(speed_str):
         pass
     return 0.0
 
-def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_download=False, is_debug_mode=False):
-    print(f"DEBUG: _perform_hls_download started for {title}")
-    prepareDatabase()
+def _stop_process(process):
+    import subprocess
+    if process.poll() is None:
+        process.terminate()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait(timeout=3)
+
+
+def _process_lines(process, stream, cancel_cb):
+    """Read downloader output without making cancellation wait for a newline."""
+    from queue import Queue, Empty
+    lines = Queue()
+
+    def read_output():
+        try:
+            for line in stream:
+                lines.put(line)
+        finally:
+            lines.put(None)
+
+    reader = threading.Thread(target=read_output, daemon=True, name='download-output')
+    reader.start()
+    try:
+        while True:
+            if cancel_cb():
+                _stop_process(process)
+                return
+            try:
+                line = lines.get(timeout=0.2)
+            except Empty:
+                continue
+            if line is None:
+                process.wait(timeout=5)
+                return
+            yield line
+    finally:
+        if process.poll() is None:
+            _stop_process(process)
+        reader.join(timeout=1)
+        stream.close()
+
+
+def _finish_manifest_download(title, dest):
+    size = os.path.getsize(dest)
+    if size <= 0:
+        raise ValueError('Manifest download produced an empty file')
     with database_connection(control.downloadsFile) as dbcon:
-        dbcur = dbcon.cursor()
-        existing = dbcur.execute("SELECT filesize FROM download_manager WHERE filename=?", (title,)).fetchone()
-        if not existing:
-            insertIntoDb(title, 100, "0%", 0, True, "queued", "", url, headers, dest, id_downloading)
-        else:
-            update(title, state="queued", speed="")
+        dbcon.execute('UPDATE download_manager SET filesize=? WHERE filename=?', (size, title))
+        dbcon.commit()
+    update(title, '100%', size, 'finished', '')
+
+
+def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_download=False, is_debug_mode=False, *, cancel_cb=None):
+    """Download HLS or DASH media, including its audio/video fragments."""
+    print(f"DEBUG: _perform_hls_download started for {title}")
+    process = None
+    cancelled = lambda: _should_cancel_download(id_downloading, monitor) or bool(cancel_cb and cancel_cb())
+    prepareDatabase()
+    insertIntoDb(title, 100, "0%", 0, True, "queued", "", url, headers, dest, id_downloading)
 
     xbmcgui.Window(10000).setProperty(id_downloading, title)
     
@@ -426,14 +499,16 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
     acquired = False
     monitor = xbmc.Monitor()
     while not monitor.abortRequested():
-        if xbmcgui.Window(10000).getProperty(id_downloading) == 'break':
+        if cancelled():
             update(title, state="stopped")
+            xbmcgui.Window(10000).clearProperty(id_downloading)
             return
         if semaphore.acquire(blocking=True, timeout=0.5):
             acquired = True
             break
     else:
         update(title, state="stopped")
+        xbmcgui.Window(10000).clearProperty(id_downloading)
         return
 
     try:
@@ -442,7 +517,7 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
         from ..ff import source_utils
         
         hdrs = json.loads(headers) if headers else {}
-        url_only = url.split("|")[0]
+        url_only = url.split("|")[0].removeprefix('isa+')
         
         try:
             if "|" in url:
@@ -452,8 +527,8 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
         except:
             pass
 
-        ytdlp_path = shutil.which("yt-dlp") or "/Library/Frameworks/Python.framework/Versions/3.13/bin/yt-dlp"
-        has_ytdlp = os.path.exists(ytdlp_path)
+        ytdlp_path = shutil.which("yt-dlp")
+        has_ytdlp = bool(ytdlp_path)
 
         if has_ytdlp:
             print(f"DEBUG: Starting HLS download using yt-dlp: {ytdlp_path}")
@@ -461,6 +536,7 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
                 ytdlp_path,
                 "--no-warnings",
                 "--no-playlist",
+                "--merge-output-format", "mp4",
                 "-N", "16",  # 16 concurrent fragments download
                 "-o", dest,
                 url_only
@@ -468,7 +544,7 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
             for k, v in hdrs.items():
                 cmd.extend(["--add-header", f"{k}:{v}"])
 
-            print(f"DEBUG: running yt-dlp command: {cmd}")
+            fflog("Starting yt-dlp download")
             process = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, bufsize=1)
             
             update(title, state="running")
@@ -481,17 +557,7 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
             last_log_time = 0
             last_db_filesize = None
             
-            while True:
-                if (xbmcgui.Window(10000).getProperty(id_downloading) == 'break') or monitor.abortRequested():
-                    process.terminate()
-                    update(title, state="stopped")
-                    break
-                    
-                line = process.stdout.readline()
-                if not line and process.poll() is not None:
-                    break
-                if not line:
-                    continue
+            for line in _process_lines(process, process.stdout, cancelled):
                 
                 m = progress_re.search(line)
                 if m:
@@ -527,11 +593,13 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
                         last_log_percent = percent
                         last_log_time = now
             
-            if process.poll() == 0:
-                update(title, "100%", state="finished", speed="")
+            if cancelled():
+                update(title, state="stopped", speed="")
+            elif process.poll() == 0:
+                _finish_manifest_download(title, dest)
                 control.infoDialog(L(30425, "Download finished"), title, icon="")
                 log_download_result(dest, title, url, headers, "SUKCES", "Pobieranie HLS za pomocą yt-dlp zakończyło się pomyślnie.", is_season_download, is_debug_mode)
-            elif xbmcgui.Window(10000).getProperty(id_downloading) != 'break':
+            elif not cancelled():
                 update(title, state="broken")
                 control.infoDialog(L(30418, "Download error"), title, icon="ERROR")
                 err_reason = f"Proces yt-dlp zakończył się niepowodzeniem z kodem wyjścia {process.poll()}."
@@ -554,19 +622,18 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
                 
             cmd.extend([
                 "-reconnect", "1",
-                "-reconnect_at_eof", "1",
                 "-reconnect_streamed", "1",
                 "-reconnect_on_network_error", "1",
-                "-reconnect_delay_max", "5",
-                "-http_multiple", "1",
-                "-seg_max_retry", "20"
+                "-reconnect_delay_max", "5"
             ])
+            if '.m3u8' in url_only.lower():
+                cmd.extend(["-http_multiple", "1", "-seg_max_retry", "20"])
             cmd.extend(["-i", url_only])
             cmd.extend(mapping_args)
             cmd.extend(["-c", "copy", dest])
-            print(f"DEBUG: running ffmpeg command: {cmd}")
+            fflog("Starting ffmpeg download")
             
-            process = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdout=subprocess.PIPE, universal_newlines=True, bufsize=1)
+            process = subprocess.Popen(cmd, stderr=subprocess.PIPE, stdout=subprocess.DEVNULL, universal_newlines=True, bufsize=1)
             
             total_seconds = 0.0
             current_seconds = 0.0
@@ -580,17 +647,7 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
 
             last_log_percent = -5
             last_log_time = 0
-            while True:
-                if (xbmcgui.Window(10000).getProperty(id_downloading) == 'break') or monitor.abortRequested():
-                    process.terminate()
-                    update(title, state="stopped")
-                    break
-                    
-                line = process.stderr.readline()
-                if not line and process.poll() is not None:
-                    break
-                if not line:
-                    continue
+            for line in _process_lines(process, process.stderr, cancelled):
                     
                 if total_seconds == 0.0:
                     m = duration_regex.search(line)
@@ -617,11 +674,13 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
                         last_log_percent = percent
                         last_log_time = now
                     
-            if process.poll() == 0:
-                update(title, "100%", int(total_seconds or 100), "finished", "")
+            if cancelled():
+                update(title, state="stopped", speed="")
+            elif process.poll() == 0:
+                _finish_manifest_download(title, dest)
                 control.infoDialog(L(30425, "Download finished"), title, icon="")
                 log_download_result(dest, title, url, headers, "SUKCES", "Pobieranie HLS za pomocą ffmpeg zakończyło się pomyślnie.", is_season_download, is_debug_mode)
-            elif xbmcgui.Window(10000).getProperty(id_downloading) != 'break':
+            elif not cancelled():
                 update(title, state="broken")
                 control.infoDialog(L(30418, "Download error"), title, icon="ERROR")
                 err_reason = f"Proces ffmpeg zakończył się niepowodzeniem z kodem wyjścia {process.poll()}."
@@ -635,15 +694,17 @@ def _perform_hls_download(url, dest, title, headers, id_downloading, is_season_d
         control.infoDialog(L(30418, "Download error"), title, icon="ERROR")
         log_download_result(dest, title, url, headers, "BŁĄD", f"Wyjątek w _perform_hls_download:\n{e}\n{traceback.format_exc()}", is_season_download, is_debug_mode)
     finally:
+        if process is not None and process.poll() is None:
+            _stop_process(process)
         xbmcgui.Window(10000).clearProperty(id_downloading)
         semaphore.release()
 
-def doDownload(url, dest, title, image="", headers="", transname="", season=None, ext="", total=0, display_manager=False, is_season_download=False, is_debug_mode=False, blocking=False):
+def doDownload(url, dest, title, image="", headers="", transname="", season=None, ext="", total=0, display_manager=False, is_season_download=False, is_debug_mode=False, blocking=False, *, cancel_cb=None, re_resolve_cb=None, resume=False):
     print(f"DEBUG: doDownload started for {title}")
     
     try:
         final_dest_path = MyAddon._prepare_destination_path(dest, transname, season)
-        if ".m3u8" in url.split("|")[0]:
+        if _is_manifest_url(url):
             if not final_dest_path.endswith(".mp4"):
                 final_dest_path = os.path.splitext(final_dest_path)[0] + ".mp4"
     except Exception:
@@ -661,11 +722,10 @@ def doDownload(url, dest, title, image="", headers="", transname="", season=None
 
     id_downloading = _generate_download_id(title)
     
-    # Check if this is an HLS (m3u8) download
-    is_hls = ".m3u8" in url.split("|")[0]
-    if is_hls:
+    # Manifest downloads need a media downloader rather than a raw HTTP transfer.
+    if _is_manifest_url(url):
         try:
-            is_resume = total > 0
+            is_resume = resume or total > 0
             if not is_resume and _check_existing_download(id_downloading):
                 if not _handle_existing_download(id_downloading):
                     log_download_result(final_dest_path, title, url, headers, "BŁĄD", "Pobieranie HLS anulowane: zadanie dla tego pliku jest już w toku.", is_season_download, is_debug_mode)
@@ -678,7 +738,7 @@ def doDownload(url, dest, title, image="", headers="", transname="", season=None
                 
             def hls_worker():
                 try:
-                    _perform_hls_download(url, dest, title, headers, id_downloading, is_season_download, is_debug_mode)
+                    _perform_hls_download(url, dest, title, headers, id_downloading, is_season_download, is_debug_mode, cancel_cb=cancel_cb)
                 except Exception as e:
                     import traceback
                     fflog_exc()
@@ -702,7 +762,7 @@ def doDownload(url, dest, title, image="", headers="", transname="", season=None
             return
 
     try:
-        is_resume = total > 0
+        is_resume = resume or total > 0
 
         if not is_resume and _check_existing_download(id_downloading):
             if not _handle_existing_download(id_downloading):
@@ -715,6 +775,14 @@ def doDownload(url, dest, title, image="", headers="", transname="", season=None
         if not is_resume:
             # Dla RESTARTU i nowych pobierań, weryfikujemy link od razu
             resp = getResponse(url, hdrs, 0, requests_test_only=True)
+            if (resp is None or resp.status_code in (403, 404, 410)) and re_resolve_cb and not (cancel_cb and cancel_cb()):
+                refreshed = re_resolve_cb()
+                if refreshed:
+                    if not isinstance(refreshed, str):
+                        refreshed = refreshed[0]
+                    url, _, header_string = refreshed.removeprefix('isa+').partition('|')
+                    hdrs.update(parse_qsl(header_string))
+                    resp = getResponse(url, hdrs, 0, requests_test_only=True)
             if not MyAddon._validate_response(resp, title):
                 # Jeśli link jest zły (np. wygasł), od razu oznacz jako błąd i zakończ
                 fflog(f"Restart/nowe pobieranie nie powiodło się dla '{title}': Nieprawidłowa odpowiedź serwera.")
@@ -730,9 +798,6 @@ def doDownload(url, dest, title, image="", headers="", transname="", season=None
                 return
 
             content = MyAddon._get_content_length(resp)
-            if content < 1:
-                log_download_result(final_dest_path, title, url, headers, "BŁĄD", f"Nieprawidłowy rozmiar pliku na serwerze: {content} bajtów.", is_season_download, is_debug_mode)
-                return
             if not MyAddon._validate_content_type(resp, transname):
                 log_download_result(final_dest_path, title, url, headers, "BŁ\u0104D", f"Nieprawid\u0142owy Content-Type pliku: {resp.headers.get('Content-Type') if resp else 'brak'}", is_season_download, is_debug_mode)
                 return
@@ -759,11 +824,12 @@ def doDownload(url, dest, title, image="", headers="", transname="", season=None
                 record = dbcur.execute("SELECT filesize FROM download_manager WHERE filename=?", (title,)).fetchone()
                 content = int(record[0]) if record and record[0] else 0
 
-        _start_download_process(url, dest, title, hdrs, content, total, id_downloading, display_manager, is_season_download, is_debug_mode, blocking=blocking)
+        result = _start_download_process(url, dest, title, hdrs, content, total, id_downloading, display_manager, is_season_download, is_debug_mode, blocking=blocking, cancel_cb=cancel_cb, re_resolve_cb=re_resolve_cb)
 
         # Powiadomienie tylko jeśli wszystko powyżej się udało
         notification_title = L(30416, "Download resumed") if is_resume else L(30417, "Download started")
         control.infoDialog(notification_title, title, icon="INFO")
+        return result
 
     except Exception as e:
         import traceback
@@ -795,30 +861,24 @@ def _handle_existing_download(id_downloading):
         xbmcgui.Window(10000).clearProperty(id_downloading)
     return True
 
-def _start_download_process(url, dest, title, headers, content, total, id_downloading, display_manager, is_season_download=False, is_debug_mode=False, blocking=False):
+def _start_download_process(url, dest, title, headers, content, total, id_downloading, display_manager, is_season_download=False, is_debug_mode=False, blocking=False, *, cancel_cb=None, re_resolve_cb=None):
     print(f"DEBUG: _start_download_process entering for {title}")
     def download_worker():
         print(f"DEBUG: download_worker started for {title}")
-        _perform_download(url, dest, title, headers, content, total, id_downloading, is_season_download, is_debug_mode)
+        return _perform_download(url, dest, title, headers, content, total, id_downloading, is_season_download, is_debug_mode, cancel_cb=cancel_cb, re_resolve_cb=re_resolve_cb)
     
     if blocking:
-        download_worker()
+        return download_worker()
     else:
         threading.Thread(target=download_worker, daemon=True).start()
         if display_manager:
             threading.Thread(target=downloadManager, kwargs={"files": count_records()}, daemon=True).start()
 
 
-def _perform_download(url, dest, title, headers, content, total, id_downloading, is_season_download=False, is_debug_mode=False):
+def _perform_download(url, dest, title, headers, content, total, id_downloading, is_season_download=False, is_debug_mode=False, *, cancel_cb=None, re_resolve_cb=None):
     print(f"DEBUG: _perform_download started for {title}")
     prepareDatabase()
-    with database_connection(control.downloadsFile) as dbcon:
-        dbcur = dbcon.cursor()
-        existing = dbcur.execute("SELECT filesize FROM download_manager WHERE filename=?", (title,)).fetchone()
-        if not existing:
-            insertIntoDb(title, content, "0%", total, True, "queued", "", url, json.dumps(headers), dest, id_downloading)
-        else:
-            update(title, state="queued", speed="")
+    insertIntoDb(title, content, "0%", total, True, "queued", "", url, json.dumps(headers), dest, id_downloading)
 
     xbmcgui.Window(10000).setProperty(id_downloading, title)
     
@@ -826,8 +886,9 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
     acquired = False
     monitor = xbmc.Monitor()
     while not monitor.abortRequested():
-        if xbmcgui.Window(10000).getProperty(id_downloading) == 'break':
+        if _should_cancel_download(id_downloading, monitor) or (cancel_cb and cancel_cb()):
             update(title, state="stopped")
+            xbmcgui.Window(10000).clearProperty(id_downloading)
             log_download_result(dest, title, url, headers, "BŁĄD", "Pobieranie przerwane przez użytkownika przed pobraniem semafora.", is_season_download, is_debug_mode)
             return
         if semaphore.acquire(blocking=True, timeout=0.5):
@@ -835,21 +896,21 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
             break
     else:
         update(title, state="stopped")
+        xbmcgui.Window(10000).clearProperty(id_downloading)
         log_download_result(dest, title, url, headers, "BŁĄD", "Pobieranie przerwane: Monitor zgłosił żądanie przerwania.", is_season_download, is_debug_mode)
         return
 
     try:
-        authoritative_full_size = 0
-        with database_connection(control.downloadsFile) as dbcon:
-            dbcur = dbcon.cursor()
-            existing = dbcur.execute("SELECT filesize FROM download_manager WHERE filename=?", (title,)).fetchone()
-
-            if existing:
-                MyAddon.update(title, state="running", speed="")
-                authoritative_full_size = int(existing[0]) if existing[0] else 0
-            else:
-                insertIntoDb(title, content, "0%", total, True, "running", "", url, json.dumps(headers), dest, id_downloading)
-                authoritative_full_size = content
+        authoritative_full_size = content
+        try:
+            with database_connection(control.downloadsFile) as dbcon:
+                dbcur = dbcon.cursor()
+                existing = dbcur.execute("SELECT filesize FROM download_manager WHERE filename=?", (title,)).fetchone()
+                if existing and existing[0]:
+                    authoritative_full_size = int(existing[0])
+        except Exception:
+            pass
+        MyAddon.update(title, state="running", speed="")
 
         # Resilient engine: auto-resume/retry on drops + optional segmented download.
         # Replaces the old single-shot getResponse + iter_content loop that marked a
@@ -878,7 +939,7 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
             update(title, f"{pct}%", done, "running", f"{speed_mbps:.2f}")
 
         def _cancel_cb():
-            return _should_cancel_download(id_downloading, monitor)
+            return _should_cancel_download(id_downloading, monitor) or bool(cancel_cb and cancel_cb())
 
         def _retry_cb(attempt, reason):
             fflog(f"[DOWNLOAD] {title}: retry {attempt} ({reason})")
@@ -887,18 +948,25 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
         engine = HttpDownloadEngine(
             url, dest, headers, authoritative_full_size,
             progress_cb=_progress_cb, cancel_cb=_cancel_cb, retry_cb=_retry_cb,
-            config=cfg,
+            re_resolve_cb=re_resolve_cb, config=cfg,
         )
         # resume: if a partial file exists, the engine picks up from its size
         result = engine.run_segmented() if cfg.segments > 1 else engine.run()
         download_status = result.status
+        total = result.bytes_done
+        authoritative_full_size = result.total
+        percentage = f'{min(100, int(100 * total / result.total))}%' if result.total else '0%'
+        with database_connection(control.downloadsFile) as dbcon:
+            dbcon.execute('UPDATE download_manager SET filesize=?, url=?, headers=? WHERE filename=?',
+                          (result.total, engine.url, json.dumps(engine._in_headers), title))
+            dbcon.commit()
+        update(title, "100%" if download_status == "finished" else percentage, total, download_status, "")
 
         if download_status == "finished":
             try:
                 post_process_audio_mapping(dest)
             except Exception as e:
                 print(f"DEBUG: post_process_audio_mapping error: {e}")
-            update(title, "100%", total, "finished", "")
             control.infoDialog(
                 L(30425, "Download finished"),
                 title,
@@ -911,7 +979,8 @@ def _perform_download(url, dest, title, headers, content, total, id_downloading,
             log_download_result(dest, title, url, headers, "BŁĄD", "Pobieranie przerwane (zostało zatrzymane przez użytkownika).", is_season_download, is_debug_mode)
 
         else: # broken
-            log_download_result(dest, title, url, headers, "BŁĄD", f"Pobieranie nie powiodło się (zerwane połączenie lub niepełny plik). Pobrano {total} z oczekiwanych {authoritative_full_size} bajtów.", is_season_download, is_debug_mode)
+            log_download_result(dest, title, url, headers, "BŁĄD", f"Pobrano {total} z {authoritative_full_size} bajtów. {result.error or ''}", is_season_download, is_debug_mode)
+        return result
 
     except Exception as e:
         import traceback
@@ -1458,14 +1527,22 @@ class MyAddon(pyxbmct.AddonDialogWindow):
             return cnt
 
     def update(fileName, percentage="", downloaded="", state="running", speed=""):
+        prepareDatabase()
         with database_connection(control.downloadsFile) as dbcon:
             dbcur=dbcon.cursor()
             dbcur.execute("""
                 UPDATE download_manager
-                SET percentage=?, downloaded=?, state=?, speed=?
+                SET percentage=CASE WHEN ?='' THEN percentage ELSE ? END,
+                    downloaded=CASE WHEN ?='' THEN downloaded ELSE ? END,
+                    state=?, speed=?
                 WHERE filename=?
-            """,(percentage,downloaded,state,speed,fileName))
+            """,(percentage,percentage,downloaded,downloaded,state,speed,fileName))
             dbcon.commit()
+        for listener in tuple(_progress_listeners):
+            try:
+                listener(fileName, percentage, downloaded, state, speed)
+            except Exception:
+                fflog_exc()
 
     def count_records():
         try:
@@ -1511,13 +1588,17 @@ class MyAddon(pyxbmct.AddonDialogWindow):
         return True
 
     def _validate_response(resp, title):
-        if not resp:
+        if resp is None or not 200 <= resp.status_code < 300:
             control.infoDialog(L(30418, "Download error"),L(30452, "No valid server response.\n\n{title}\n\nDownload impossible.").format(title=title))
             return False
         return True
 
     def _get_content_length(resp):
         try:
+            if '/' in resp.headers.get('Content-Range', ''):
+                tail = resp.headers['Content-Range'].rsplit('/', 1)[1]
+                if tail.isdigit():
+                    return int(tail)
             length=int(resp.headers.get("Content-Length",0))
             return length
         except Exception:
@@ -1526,7 +1607,7 @@ class MyAddon(pyxbmct.AddonDialogWindow):
 
     def _validate_content_type(resp, transname):
         content_type=resp.headers.get("Content-Type","")
-        if content_type=="application/vnd.apple.mpegurl":
+        if content_type.split(';')[0].lower() in ('application/vnd.apple.mpegurl', 'application/x-mpegurl', 'application/dash+xml', 'text/html', 'application/json'):
             control.infoDialog(L(30453, "Download will not be processed"),L(30454, "Unsupported video file type\n\n[I]{content_type}[/I]").format(content_type=content_type))
             return False
         return True

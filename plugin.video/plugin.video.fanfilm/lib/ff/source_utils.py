@@ -18,12 +18,12 @@
 """
 
 from __future__ import annotations
-from typing import Any, Iterable, Iterator, List, TypeVar, TYPE_CHECKING
+from typing import Any, Iterable, Iterator, List, Optional, TypeVar, TYPE_CHECKING
 from typing_extensions import TypedDict
 import re
 import time
 from attrs import frozen, asdict as _attrs_asdict
-from urllib.parse import quote_plus, unquote, urlparse
+from urllib.parse import quote_plus, unquote, urljoin, urlparse
 
 import xbmc
 from . import cache, control, requests
@@ -31,7 +31,7 @@ from ..ff import apis, client, cleantitle
 from .settings import settings
 # TODO: TRAKT  from lib.ff import trakt
 from lib.ff.debug import log_exception
-from .log_utils import fflog
+from .log_utils import fflog, fflog_exc
 if TYPE_CHECKING:
     from ..sources import Source, SourceItem
 
@@ -744,6 +744,53 @@ def probe_m3u8_quality(url: str, headers: dict[str, str] | None = None,
             return '720p'
         return 'SD'
     except Exception:
+        return None
+
+
+_RE_HLS_VARIANT = re.compile(
+    r'#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+)x(\d+)[^\n]*\n(\S+)',
+    re.MULTILINE,
+)
+
+
+def parse_hls_variants(text: str, base_url: str) -> list[tuple[int, int, str]]:
+    """Parse #EXT-X-STREAM-INF lines from an HLS master playlist into
+    (width, height, resolved_variant_url) tuples.
+
+    Each variant path is resolved against `base_url` (the master playlist's
+    own URL) via urljoin - relative paths may or may not have a leading '/'
+    depending on the CDN, and only urljoin handles both correctly.
+    """
+    return [(int(w), int(h), urljoin(base_url, path.strip()))
+            for w, h, path in _RE_HLS_VARIANT.findall(text)]
+
+
+_ENC_DEC_BASE = 'https://enc-dec.app/api'
+
+
+def enc_dec_result(endpoint: str, *, params: dict[str, str] | None = None,
+                   json_body: dict[str, Any] | None = None,
+                   timeout: float = 10.0) -> Any:
+    """Call an enc-dec.app endpoint, return its `result` field or None on failure.
+
+    Shared token/payload decoder for streaming sources whose own API responses
+    are encrypted (videasy, kisskh, ...) - see https://enc-dec.app. GET with
+    *params* when given, otherwise POST *json_body*. Returns None on a network
+    error, non-2xx response, or the API's own {"status": <not 200>} envelope,
+    so callers can treat "no answer" uniformly regardless of the failure mode.
+    """
+    try:
+        url = f'{_ENC_DEC_BASE}/{endpoint}'
+        resp = requests.post(url, json=json_body, timeout=timeout) if json_body is not None \
+            else requests.get(url, params=params, timeout=timeout)
+        if not resp.ok:
+            return None
+        payload = resp.json()
+        if not isinstance(payload, dict) or payload.get('status') != 200:
+            return None
+        return payload.get('result')
+    except Exception:
+        fflog_exc()
         return None
 
 
@@ -1602,7 +1649,10 @@ _RE_FN_YEAR_BARE   = re.compile(
     r'^(.+?)\s+(\d{4})\s+(?:V\d+\s+)?(?:' + _WAREZ_TOKENS_PAT + r')',
     re.IGNORECASE,
 )
-_RE_FN_TITLE_TRAIL = re.compile(r'[\s.]+(?:4[Kk]|UHD)\s*$', re.IGNORECASE)
+_RE_FN_TITLE_TRAIL = re.compile(
+    r'[\s.]+(?:4[Kk]|UHD|HDTV|WEB[\s.-]?DL|WEBRip|BluRay|BDRip|BRRip|DVDRip|\d{3,4}[pPiI])\s*$',
+    re.IGNORECASE,
+)
 _RE_FN_ARTICLE     = re.compile(r'^(?:the|a|an)\s+', re.IGNORECASE)
 _RE_FN_ROMAN       = re.compile(r'\b(viii|vii|vi|iv|ix|iii|ii|x|v|i)\b', re.IGNORECASE)
 _RE_EP_RANGE       = re.compile(r"(?:s([\dO]{2})-?)?e(\d{2,4})-e?(\d{2,4})(?!\w)", re.I)
@@ -1646,7 +1696,14 @@ def parse_filename_title(filename: str) -> ParsedFilename:
         bare  = _RE_FN_YEAR_BARE.match(normalized)
         title = bare.group(1).strip() if bare else normalized
         year  = int(bare.group(2)) if bare else None
-    title = _RE_FN_TITLE_TRAIL.sub('', title).strip()
+    # Strip trailing quality/source tokens repeatedly — a quality marker placed
+    # before the episode marker (e.g. "Mandalorian 480p S01E01...") would otherwise
+    # stay glued to the extracted title, and a chain of tokens ("Title 720p WEB-DL")
+    # needs more than one pass to fully peel off.
+    previous_title = None
+    while previous_title != title:
+        previous_title = title
+        title = _RE_FN_TITLE_TRAIL.sub('', title).strip()
     if ep_match:
         sea         = ep_match.group('sea')  or ep_match.group('sea2')
         ep          = ep_match.group('ep')   or ep_match.group('ep2') or ep_match.group('ep3')
@@ -1683,6 +1740,94 @@ def build_title_pattern(title: str) -> str:
     pattern = numbers_in_pattern(pattern)
     pattern = normalize_unicode_in_pattern(pattern)
     return pattern
+
+
+def build_title_filters(titles: Iterable[str], title: str = '', is_episode: bool = False,
+                        ext_pat: str = '(avi|mkv|mp4|mpg|mov|ts|mts|2ts)') -> tuple[re.Pattern[str], re.Pattern[str] | None]:
+    """Build filename title-matching regexes (ported from tb7).
+
+    Unlike get_simple-based matching, the patterns keep digits in titles
+    ("1923") and allow year / resolution / language tokens between the title
+    and the episode marker ("SEAL.Team.2019.PL.S03E11").
+
+    Returns ``(title_filter, title_filter2)``; the second one is only built
+    for episodes (title placed after the episode marker) and is ``None``
+    for movies.
+    """
+    # Build titles list for pattern matching
+    title_list: list[str] = list(dict.fromkeys(title_variant.lower() for title_variant in titles if title_variant))
+
+    # Add simplified versions of titles (only for matching, not for queries)
+    extra_titles: list[str] = []
+    for title_variant in title_list:
+        # Remove prefixes: the, a, an
+        if title_variant.startswith(('the ', 'a ', 'an ')):
+            stripped: str = re.sub(r'^(the|a|an) ', '', title_variant, flags=re.IGNORECASE)
+            if stripped not in title_list and stripped not in extra_titles:
+                extra_titles.append(stripped)
+
+        # Remove episode suffix (.s01e06 or .s01) from search queries
+        ep_suffix: re.Match[str] | None = re.search(r'[. ]s\d{1,2}e\d{1,4}$|\.s\d{1,2}$', title_variant, flags=re.I)
+        if ep_suffix:
+            base: str = title_variant[:ep_suffix.start()]
+            if base not in title_list and base not in extra_titles:
+                extra_titles.append(base)
+
+        # Add version without separators, e.g. "f1 film" -> "f1film"
+        alnum_t: str = re.sub(r'[^a-zA-Z0-9]', '', title_variant)
+        if len(alnum_t) > 2 and alnum_t != title_variant and alnum_t not in title_list and alnum_t not in extra_titles:
+            extra_titles.append(alnum_t)
+
+    if extra_titles:
+        title_list += extra_titles
+
+    if title and title not in title_list:
+        title_list = [title] + title_list
+
+    title_list = add_colon_reversed_titles(title_list)
+
+    titles_pat_list: list[str] = list(dict.fromkeys(build_title_pattern(title_variant) for title_variant in title_list))
+
+    title_pat: str = f"({'|'.join(titles_pat_list)})"
+
+    # Year pattern (1900 - 2099)
+    year_universal_pat: str = r'\b(19\d[\dOo]|2[Oo0][\dOo]{2})\b'
+
+    # Resolution pattern
+    res_pat: str = r'\b(SD|HD|UHD|2k|4k|480p?|540p?|576p?|720p?|1080[pi]?|1440p?|2160p?)\b'
+    # Pattern for commonly occurring phrases
+    custom_pat: str = r'\b(lektor|subbed|napisy|dubbing|polish|po?l(dub|sub)?|us|fr|de|dual|multi|p2p|web[.-]?(dl)?|remux|3d|imax)\b'
+
+    # Group name pattern (should be at the very beginning)
+    group_pat: str = r'^[.[][^.[\]]{3,}[.\]]'
+
+    if not is_episode:  # For movies
+        after_pat: str = fr"(\[\w*?\]|{res_pat}|{custom_pat}|{ext_pat}$)"
+
+        movie_filter: re.Pattern[str] = re.compile(
+            rf"^(\d{{1,2}}|{year_universal_pat}|{group_pat})?[ .-]*(\W?{title_pat}((?<!\d)\d|[ .-]1)?[ ./()-]{{1,4}})+((?<=[(])\d[)])?[ .-]?[(\[]?({year_universal_pat}|{after_pat})",
+            flags=re.I)
+        return movie_filter, None
+
+    # For TV shows
+    # Matches: S01E05, .e05, cz., odc., ep., episode, odcinek, (05), - 05 [-, 1x05, bare 2-3 digit number
+    episode_universal_pat: str = r'((S\d{1,2})?[.,-]?E\d{2,4}|\bcz\.|\bodc\.|\bep\.|episode|odcinek|[\(\[]\d{2,3}[\)\]]|\- \d{2,3} [([-]|\b\dx\d{2}\b)'
+    episode_universal_pat = episode_universal_pat.replace(r'\d', r'[\dO]').replace('0', '[0O]')
+    episode_universal_pat = episode_universal_pat[:-1] + r'|\b\d{2,3}\b)'
+
+    episode_universal_pat2: str = r'(S\d{2})?[.,-]?(E(\d{2,4}))'
+    episode_universal_pat2 = episode_universal_pat2.replace(r'\d', r'[\dO]')
+
+    title_filter: re.Pattern[str] = re.compile(
+        rf"(^({group_pat})?|[/-]|\d{{1,2}})[ .]?(\W?{title_pat}((?<!\d)\d|[ .-]1)?[ ./()-]{{1,4}})+((?<=[(])\d[)])?[ .-]?[([]?([ .-]*({res_pat}|{year_universal_pat}|{custom_pat}))*[)\]]?[ .-]*[([]?{episode_universal_pat}",
+        flags=re.I,
+    )
+
+    title_filter2: re.Pattern[str] = re.compile(
+        rf"(^\d{{1,2}}\.?\W?|[([]?{episode_universal_pat2}\W*){title_pat}([ .]*[/-]|[ .]{{2,}})",
+        flags=re.I
+    )
+    return title_filter, title_filter2
 
 
 def _levenshtein(a: str, b: str) -> int:
@@ -1792,25 +1937,43 @@ _RE_FN_GROUP_TAG = re.compile(r'^\s*\[[^\]]+\]\s*')
 def build_alias_cleans(titles: Iterable[str]) -> set[str]:
     """Build a set of get_simple-cleaned strings for use with match_parsed_title.
 
-    Handles 'Show: Subtitle' splitting, reversed subtitle ordering, and
-    filters out parts shorter than 3 characters after cleaning.
+    Handles 'Show: Subtitle' splitting, reversed subtitle ordering, Roman<->Arabic
+    numeral conversion (e.g. alias "Episode IV" also matches filename "Episode 4"),
+    leading-article stripping (e.g. alias "The Lord of the Rings..." also matches a
+    filename released as "Lord of the Rings..."), and filters out parts shorter than
+    3 characters after cleaning.
     """
     alias_cleans: set[str] = set()
-    for t in filter(None, titles):
-        c = cleantitle.get_simple(t)
-        if c:
-            alias_cleans.add(c)
-        for sep in (' - ', ': '):
-            for part in t.split(sep):
-                part = part.strip()
-                cp = cleantitle.get_simple(part)
-                if cp and len(cp) >= 3:
-                    alias_cleans.add(cp)
-        if ': ' in t:
-            head, _, tail = t.partition(': ')
-            cr = cleantitle.get_simple(tail + ' ' + head)
-            if cr:
-                alias_cleans.add(cr)
+
+    def add_clean(text: str, *, min_len: int = 0) -> None:
+        """Clean *text* and add it (plus its Roman-numeral and leading-article
+        variants) to alias_cleans. Applied to whole titles, split parts and the
+        reversed subtitle form alike, so none of those miss either conversion."""
+        if not text:
+            return
+        candidates = {text}
+        for cand in list(candidates):
+            roman_conv = _RE_FN_ROMAN.sub(lambda m: str(roman_to_int(m.group(0))), cand)
+            candidates.add(roman_conv)
+        for cand in list(candidates):
+            stripped = _RE_FN_ARTICLE.sub('', cand)
+            candidates.add(stripped)
+        for cand in candidates:
+            clean = cleantitle.get_simple(cand)
+            if clean and len(clean) >= min_len:
+                alias_cleans.add(clean)
+
+    for title in filter(None, titles):
+        title_norm = cleantitle.normalize(title)
+        variants = [title, title_norm] if title_norm != title else [title]
+        for variant in variants:
+            add_clean(variant)
+            for sep in (' - ', ': '):
+                for part in variant.split(sep):
+                    add_clean(part.strip(), min_len=3)
+            if ': ' in variant:
+                head, _, tail = variant.partition(': ')
+                add_clean(f'{tail} {head}')
     return alias_cleans
 
 
@@ -1828,7 +1991,12 @@ def match_parsed_title(title: str, alias_cleans: set[str]) -> bool:
         variants: set[str] = {part}
         stripped = _RE_FN_ARTICLE.sub('', part)
         if stripped != part:
-            variants.add(stripped)
+            file_article = part[:len(part) - len(stripped)].strip().lower()
+            # "A Teacher" is not "The Teacher": drop the article only when the searched
+            # title does not carry a different one
+            if not any(cleantitle.get_simple(f'{article} {stripped}') in alias_cleans
+                       for article in ('the', 'a', 'an') if article != file_article):
+                variants.add(stripped)
         all_variants: set[str] = set()
         for v in variants:
             all_variants.add(v)
@@ -1841,17 +2009,20 @@ def match_parsed_title(title: str, alias_cleans: set[str]) -> bool:
                 continue
             if clean in alias_cleans:
                 return True
-            if len(clean) >= 3 and any(_levenshtein(clean, a) <= 2 for a in alias_cleans if a):
+            # a typo keeps the first letter - otherwise "reacher"~"teacher", "ark"~"dark" pass as the same title
+            if len(clean) >= 3 and any(a[0] == clean[0] and _levenshtein(clean, a) <= (1 if ' ' not in a else 2) for a in alias_cleans if a):
                 return True
 
     # Fallback: handle filenames where PL + EN titles are concatenated without separator
     # e.g. "Maszyna.do.zabijania.War.Machine.2026" → parsed "Maszyna do zabijania War Machine"
     # → clean "maszynadozabijaniawarmachine" = concat of two alias_cleans.
-    # Also handles typos in one part (Levenshtein ≤ 2 on the remaining segment).
+    # Also handles typos in one part, with an edit budget that scales with length
+    # so a short leftover word isn't taken for a typo'd title
+    # (e.g. "Lucky.Luke" → "lucky" + "luke", and "luke" is 2 edits from "lucky").
     def _ac_matches(segment: str) -> bool:
         return segment in alias_cleans or (
-            len(segment) >= 4
-            and any(_levenshtein(segment, a) <= 2 for a in alias_cleans if a)
+            len(segment) >= 6
+            and any(_levenshtein(segment, a) <= min(2, (len(segment) - 2) // 4) for a in alias_cleans if a)
         )
 
     full_clean = cleantitle.get_simple(' '.join(parts))
@@ -1875,8 +2046,13 @@ def match_filename_title_parsed(filename: str, alias_cleans: set[str]) -> bool:
     return match_parsed_title(parse_filename_title(filename)['title'], alias_cleans)
 
 
-def check_year_in_filename(filename: str, year: int | str | None, premiered: str | None, year_in_title: str = '', current_year: int = 0) -> bool | None:
+def check_year_in_filename(filename: str, year: int | str | None, premiered: str | None, year_in_title: str = '', current_year: int = 0,
+                           episode_year: int = 0) -> bool | None:
     """Check whether the year embedded in *filename* matches *year* / *premiered*.
+
+    *episode_year* (air year of the searched episode) caps how late a season
+    year in the filename may be, so a later remake with the same title is
+    still rejected.
 
     Returns ``True`` (match), ``False`` (mismatch), or ``None`` (no year found).
     """
@@ -1895,6 +2071,12 @@ def check_year_in_filename(filename: str, year: int | str | None, premiered: str
                 (premiered and (premiered.startswith(found) or premiered.endswith(found)))
                 or (year and str(year) == found)
             ):
+                return True
+            # A later year is usually the season/episode air year (e.g. "SEAL.Team.2019.S03E11"
+            # for a 2017 show); a year before the show started, or after the episode aired
+            # (a remake), points to a different show.
+            show_years: list[int] = [int(show_year) for show_year in (str(year or ''), (premiered or '')[:4]) if show_year.isdigit()]
+            if show_years and int(found) > min(show_years) and (not episode_year or int(found) <= episode_year + 1):
                 return True
             return False
     return None

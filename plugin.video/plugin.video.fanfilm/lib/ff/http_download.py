@@ -15,12 +15,16 @@ against a local flaky HTTP server without the Kodi shim or the download DB.
 from __future__ import annotations
 
 import errno
+import json
 import os
+import re
 import socket
 import threading
+import tempfile
 import time
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Callable, List, Literal, Optional, Tuple
+from urllib.parse import parse_qsl
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -57,7 +61,7 @@ class DownloadConfig:
     segment_min_size: int = 32 * (1 << 20)  # only segment files >= 32 MiB
     connect_timeout: float = 10.0
     read_timeout: float = 30.0
-    verify_tls: bool = False
+    verify_tls: bool = True
 
 
 @dataclass
@@ -89,6 +93,11 @@ class HttpDownloadEngine:
         self.re_resolve_cb = re_resolve_cb
         self.retry_cb = retry_cb
         self.cfg = config or DownloadConfig()
+        if self.cfg.segments < 1 or self.cfg.chunk_size < 1 or self.cfg.max_retries < 0:
+            raise ValueError("Invalid download configuration")
+        self._bytes_done = 0
+        self._validator = None
+        self._refreshes = 0
 
         self._last_report = 0.0
         self._speed_ref_bytes = 0
@@ -104,7 +113,9 @@ class HttpDownloadEngine:
         s.mount("https://", adapter)
         base = dict(self._in_headers)
         # identity so iter_content byte counts match Content-Length / Range offsets
-        base.setdefault("Accept-Encoding", "identity")
+        base["Accept-Encoding"] = "identity"
+        base.pop("Range", None)
+        base.pop("If-Range", None)
         s.headers.update(base)
         return s
 
@@ -134,7 +145,8 @@ class HttpDownloadEngine:
             r = s.get(self.url, headers={"Range": "bytes=0-0"}, stream=True,
                       timeout=self._timeout(), allow_redirects=True)
             ctype = r.headers.get("Content-Type", "")
-            supports = r.status_code == 206 and "Content-Range" in r.headers
+            bounds = self._content_range(r)
+            supports = r.status_code == 206 and bounds is not None and bounds[:2] == (0, 0)
             size = 0
             cr = r.headers.get("Content-Range", "")
             if "/" in cr:
@@ -145,6 +157,7 @@ class HttpDownloadEngine:
                 cl = r.headers.get("Content-Length")
                 if cl and cl.isdigit() and r.status_code == 200:
                     size = int(cl)
+            self._validator = r.headers.get("ETag") or r.headers.get("Last-Modified")
             r.close()
             return supports, size, ctype
         except Exception:
@@ -165,6 +178,10 @@ class HttpDownloadEngine:
 
         # resume from whatever is already on disk
         try:
+            # A segmented partial file contains holes, not a resumable prefix.
+            if os.path.exists(self._checkpoint_path):
+                self._truncate()
+                os.unlink(self._checkpoint_path)
             offset = os.path.getsize(self.dest) if os.path.exists(self.dest) else 0
         except OSError:
             offset = 0
@@ -172,15 +189,21 @@ class HttpDownloadEngine:
         if self.expected_size and offset > self.expected_size:
             offset = 0
         self._speed_ref_bytes = offset
+        self._bytes_done = offset
 
         try:
             while True:
                 if self.cancel_cb():
                     return DownloadResult("stopped", offset, self.expected_size, attempts=total_attempts)
+                if self.expected_size and offset == self.expected_size:
+                    self._report(offset, force=True)
+                    return DownloadResult("finished", offset, self.expected_size, attempts=total_attempts)
                 total_attempts += 1
                 headers = {}
                 if offset > 0:
                     headers["Range"] = f"bytes={offset}-"
+                    if self._validator:
+                        headers["If-Range"] = self._validator
 
                 try:
                     resp = session.get(current_url, headers=headers, stream=True,
@@ -197,8 +220,17 @@ class HttpDownloadEngine:
                 if sc in _DEAD_URL_STATUSES:
                     resp.close()
                     new_url = self._try_reresolve(current_url)
-                    if new_url and new_url != current_url:
-                        current_url = new_url
+                    if new_url and self._refreshes < cfg.restart_cap:
+                        self._refreshes += 1
+                        current_url = self.url = new_url
+                        # A replacement source may be a different encoding of the
+                        # same film. Never append its bytes to the previous file.
+                        offset = self._bytes_done = 0
+                        self._validator = None
+                        self.expected_size = 0
+                        self._truncate()
+                        session.close()
+                        session = self._make_session()
                         continue
                     return DownloadResult("broken", offset, self.expected_size,
                                           error=f"link expired (HTTP {sc})", attempts=total_attempts)
@@ -218,7 +250,30 @@ class HttpDownloadEngine:
                     if restarts > cfg.restart_cap:
                         return DownloadResult("broken", offset, self.expected_size,
                                               error="server ignores Range", attempts=total_attempts)
-                    offset = 0
+                    offset = self._bytes_done = 0
+                    self._validator = None
+                    self._truncate()
+                    continue
+
+                if sc not in (200, 206):
+                    resp.close()
+                    return DownloadResult("broken", offset, self.expected_size,
+                                          error=f"unexpected HTTP {sc}", attempts=total_attempts)
+                bounds = self._content_range(resp) if sc == 206 else None
+                if sc == 206 and (bounds is None or bounds[0] != offset):
+                    resp.close()
+                    return DownloadResult("broken", offset, self.expected_size,
+                                          error="invalid Content-Range", attempts=total_attempts)
+                validator = resp.headers.get("ETag") or resp.headers.get("Last-Modified")
+                if offset and self._validator and validator and validator != self._validator:
+                    resp.close()
+                    restarts += 1
+                    if restarts > cfg.restart_cap:
+                        return DownloadResult("broken", offset, self.expected_size,
+                                              error="content validator changed", attempts=total_attempts)
+                    self._validator = validator
+                    self.expected_size = bounds[2] if bounds else 0
+                    offset = self._bytes_done = 0
                     self._truncate()
                     continue
 
@@ -233,29 +288,39 @@ class HttpDownloadEngine:
                             if restarts > cfg.restart_cap:
                                 return DownloadResult("broken", offset, self.expected_size,
                                                       error="content changed", attempts=total_attempts)
-                            offset = 0
+                            self.expected_size = int(tail)
+                            offset = self._bytes_done = 0
+                            self._validator = None
                             self._truncate()
                             continue
 
                 # learn size if we didn't know it
-                if not self.expected_size:
-                    cl = resp.headers.get("Content-Length")
-                    if cl and cl.isdigit():
+                if not self.expected_size or (sc == 200 and offset == 0 and resp.headers.get('Content-Length', '').isdigit()):
+                    cl = resp.headers.get("Content-Length", "")
+                    if bounds:
+                        self.expected_size = bounds[2]
+                    elif cl.isdigit():
                         self.expected_size = offset + int(cl)
+
+                self._validator = resp.headers.get("ETag") or resp.headers.get("Last-Modified") or self._validator
+                before = offset
 
                 try:
                     offset, done = self._stream_body(resp, offset, lambda: errors_since_progress)
                     errors_since_progress = 0  # any successful stream chunk resets the counter
                 except _CancelledError:
+                    offset = self._bytes_done
                     return DownloadResult("stopped", offset, self.expected_size, attempts=total_attempts)
                 except _DiskFullError as exc:
+                    offset = self._bytes_done
                     return DownloadResult("broken", offset, self.expected_size,
                                           error=str(exc), attempts=total_attempts)
                 except _RETRYABLE as exc:
                     # NOTE: must come before the OSError clause — requests' network
                     # exceptions subclass IOError/OSError, so an OSError-first order
                     # would wrongly swallow retryable drops.
-                    errors_since_progress += 1
+                    offset = self._bytes_done
+                    errors_since_progress = 1 if offset > before else errors_since_progress + 1
                     if errors_since_progress > cfg.max_retries:
                         return DownloadResult("broken", offset, self.expected_size,
                                               error=f"stream drop: {exc!r}", attempts=total_attempts)
@@ -275,19 +340,25 @@ class HttpDownloadEngine:
                     resp.close()
 
                 # stream ended cleanly
-                if self.expected_size and offset >= self.expected_size:
+                if self.expected_size and offset == self.expected_size:
                     self._report(offset, force=True)
                     return DownloadResult("finished", offset, self.expected_size, attempts=total_attempts)
                 if not self.expected_size:
                     # unknown length (chunked) — clean EOF means done
                     self._report(offset, force=True)
                     return DownloadResult("finished", offset, offset, attempts=total_attempts)
+                if offset > self.expected_size:
+                    return DownloadResult("broken", offset, self.expected_size,
+                                          error="response exceeds expected size", attempts=total_attempts)
                 # short read → retry from offset
-                errors_since_progress += 1
+                errors_since_progress = 1 if offset > before else errors_since_progress + 1
                 if errors_since_progress > cfg.max_retries:
                     return DownloadResult("broken", offset, self.expected_size,
                                           error="short read", attempts=total_attempts)
                 self._backoff(errors_since_progress)
+        except OSError as exc:
+            return DownloadResult("broken", self._bytes_done, self.expected_size,
+                                  error=f"file error: {exc}", attempts=total_attempts)
         finally:
             session.close()
 
@@ -310,6 +381,7 @@ class HttpDownloadEngine:
                         raise _DiskFullError(f"disk full: {exc}")
                     raise
                 offset += len(chunk)
+                self._bytes_done = offset
                 written += len(chunk)
                 self._report(offset)
         return offset, written
@@ -325,15 +397,7 @@ class HttpDownloadEngine:
         if not supports or size < cfg.segment_min_size:
             return self.run()
         self.expected_size = size
-
-        # preallocate
-        try:
-            with open(self.dest, "wb") as f:
-                f.truncate(size)
-        except OSError:
-            return self.run()
-
-        seg_count = cfg.segments
+        seg_count = min(cfg.segments, size)
         seg_len = size // seg_count
         segments = []
         for i in range(seg_count):
@@ -341,33 +405,70 @@ class HttpDownloadEngine:
             end = size - 1 if i == seg_count - 1 else (start + seg_len - 1)
             segments.append([start, end, start])  # start, end, next_write_pos
 
+        checkpoint = self._load_checkpoint(size, seg_count)
+        if checkpoint is not None:
+            segments = checkpoint
+        elif os.path.exists(self.dest) and os.path.getsize(self.dest) and not os.path.exists(self._checkpoint_path):
+            # A normal partial download is a contiguous prefix; preserve it.
+            return self.run()
+        else:
+            try:
+                with open(self.dest, "wb") as f:
+                    f.truncate(size)
+                self._save_checkpoint(segments, size)
+            except OSError as exc:
+                return DownloadResult("broken", error=f"file error: {exc}", total=size)
+
         cancel_event = threading.Event()
+        fallback_event = threading.Event()
         progress_lock = threading.Lock()
-        done_bytes = [0]
+        done_bytes = [sum(pos - start for start, end, pos in segments)]
+        self._speed_ref_bytes = done_bytes[0]
         errors: List[str] = []
 
+        def fail(message):
+            with progress_lock:
+                errors.append(message)
+            cancel_event.set()
+
         def worker(seg):
-            session = self._make_session()
-            start, end, _ = seg
-            pos = start
+            session = None
+            start, end, pos = seg
             local_errors = 0
             try:
+                session = self._make_session()
                 with open(self.dest, "r+b") as f:
                     while pos <= end:
                         if cancel_event.is_set() or self.cancel_cb():
                             return
                         headers = {"Range": f"bytes={pos}-{end}"}
+                        if self._validator:
+                            headers["If-Range"] = self._validator
+                        resp = None
+                        before = pos
                         try:
                             resp = session.get(self.url, headers=headers, stream=True,
                                                timeout=self._timeout(), allow_redirects=True)
-                            if resp.status_code not in (206, 200):
-                                resp.close()
+                            bounds = self._content_range(resp)
+                            if resp.status_code == 200 or resp.status_code in _DEAD_URL_STATUSES:
+                                fallback_event.set()
+                                cancel_event.set()
+                                return
+                            if resp.status_code == 206 and (bounds is None or bounds != (pos, end, size)):
+                                fallback_event.set()
+                                cancel_event.set()
+                                return
+                            validator = resp.headers.get('ETag') or resp.headers.get('Last-Modified')
+                            if self._validator and validator and self._validator != validator:
+                                fallback_event.set()
+                                cancel_event.set()
+                                return
+                            if resp.status_code != 206:
                                 local_errors += 1
                                 if local_errors > cfg.max_retries:
-                                    errors.append(f"seg {start}: HTTP {resp.status_code}")
-                                    cancel_event.set()
+                                    fail(f"seg {start}: HTTP {resp.status_code}")
                                     return
-                                self._backoff(local_errors)
+                                self._backoff(local_errors, cancel_event)
                                 continue
                             f.seek(pos)
                             for chunk in resp.iter_content(chunk_size=cfg.chunk_size):
@@ -377,23 +478,36 @@ class HttpDownloadEngine:
                                 if not chunk:
                                     continue
                                 if pos + len(chunk) - 1 > end:
-                                    chunk = chunk[: end - pos + 1]
+                                    fail(f"seg {start}: response exceeds requested range")
+                                    return
                                 f.write(chunk)
                                 pos += len(chunk)
-                                local_errors = 0
                                 with progress_lock:
+                                    seg[2] = pos
                                     done_bytes[0] += len(chunk)
                                     self._report(done_bytes[0])
-                            resp.close()
+                            if pos <= end:
+                                local_errors = 1 if pos > before else local_errors + 1
+                                if local_errors > cfg.max_retries:
+                                    fail(f"seg {start}: short read")
+                                    return
+                                self._backoff(local_errors, cancel_event)
                         except _RETRYABLE:
-                            local_errors += 1
+                            local_errors = 1 if pos > before else local_errors + 1
                             if local_errors > cfg.max_retries:
-                                errors.append(f"seg {start}: too many drops")
-                                cancel_event.set()
+                                fail(f"seg {start}: too many drops")
                                 return
-                            self._backoff(local_errors)
+                            self._backoff(local_errors, cancel_event)
+                        finally:
+                            if resp is not None:
+                                resp.close()
+            except Exception as exc:
+                # File/session/worker exceptions must reach the parent. File
+                # preallocation is never evidence that these bytes were written.
+                fail(f"seg {start}: {type(exc).__name__}: {exc}")
             finally:
-                session.close()
+                if session is not None:
+                    session.close()
 
         threads = [threading.Thread(target=worker, args=(seg,), daemon=True) for seg in segments]
         for t in threads:
@@ -401,37 +515,115 @@ class HttpDownloadEngine:
         for t in threads:
             t.join()
 
+        try:
+            with open(self.dest, "r+b") as f:
+                os.fsync(f.fileno())
+            self._save_checkpoint(segments, size)
+        except OSError as exc:
+            fail(f"checkpoint: {exc}")
+
         if errors:
             return DownloadResult("broken", done_bytes[0], size, error="; ".join(errors[:3]))
-        if self.cancel_cb() or cancel_event.is_set():
+        if self.cancel_cb():
+            return DownloadResult("stopped", done_bytes[0], size)
+        if fallback_event.is_set():
+            # Wait for every writer to stop before restarting. Otherwise bytes
+            # from the old ranged requests could corrupt the sequential file.
+            try:
+                self._truncate()
+                os.unlink(self._checkpoint_path)
+            except OSError as exc:
+                return DownloadResult("broken", done_bytes[0], size, error=str(exc))
+            return self.run()
+        if cancel_event.is_set():
             return DownloadResult("stopped", done_bytes[0], size)
         try:
             actual = os.path.getsize(self.dest)
         except OSError:
             actual = 0
-        if actual == size:
+        if actual == size and done_bytes[0] == size and all(pos == end + 1 for start, end, pos in segments):
+            os.unlink(self._checkpoint_path)
             self._report(size, force=True)
             return DownloadResult("finished", size, size)
-        return DownloadResult("broken", actual, size, error="segment size mismatch")
+        return DownloadResult("broken", done_bytes[0], size, error="incomplete segments")
 
     # -- misc ------------------------------------------------------------------
 
     def _truncate(self):
-        try:
-            with open(self.dest, "wb"):
-                pass
-        except OSError:
+        with open(self.dest, "wb"):
             pass
 
-    def _backoff(self, attempt: int):
+    def _backoff(self, attempt: int, cancel_event=None):
         delay = min(self.cfg.backoff_base * (2 ** (attempt - 1)), self.cfg.backoff_cap)
-        time.sleep(delay)
+        deadline = time.monotonic() + delay
+        while time.monotonic() < deadline and not self.cancel_cb():
+            remaining = min(0.1, deadline - time.monotonic())
+            if remaining <= 0:
+                break
+            if cancel_event is not None:
+                if cancel_event.wait(remaining):
+                    break
+            else:
+                time.sleep(remaining)
+
+    @staticmethod
+    def _content_range(resp):
+        match = re.fullmatch(r"bytes (\d+)-(\d+)/(\d+)", resp.headers.get("Content-Range", ""))
+        if match is None:
+            return None
+        start, end, size = map(int, match.groups())
+        return (start, end, size) if 0 <= start <= end < size else None
+
+    @property
+    def _checkpoint_path(self):
+        return self.dest + ".segments.json"
+
+    def _load_checkpoint(self, size, count):
+        try:
+            with open(self._checkpoint_path, encoding="utf-8") as f:
+                data = json.load(f)
+            segments = data["segments"]
+            if (data["size"] != size or data["url"] != self.url
+                    or data.get("validator") != self._validator
+                    or len(segments) != count or os.path.getsize(self.dest) != size):
+                return None
+            for i, segment in enumerate(segments):
+                start, end, pos = segment
+                expected_start = i * (size // count)
+                expected_end = size - 1 if i == count - 1 else expected_start + size // count - 1
+                if (start, end) != (expected_start, expected_end) or not start <= pos <= end + 1:
+                    return None
+            return segments
+        except (OSError, ValueError, KeyError, TypeError):
+            return None
+
+    def _save_checkpoint(self, segments, size):
+        path = self._checkpoint_path
+        fd, temporary = tempfile.mkstemp(prefix='.segments-', dir=os.path.dirname(os.path.abspath(path)))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump({"url": self.url, "size": size, "validator": self._validator,
+                           "segments": segments}, f)
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temporary, path)
+        finally:
+            if os.path.exists(temporary):
+                os.unlink(temporary)
 
     def _try_reresolve(self, dead_url: str) -> Optional[str]:
         if not self.re_resolve_cb:
             return None
         try:
-            return self.re_resolve_cb()
+            resolved = self.re_resolve_cb()
+            if not resolved:
+                return None
+            if not isinstance(resolved, str):
+                resolved = resolved[0]
+            url, _, header_string = resolved.removeprefix('isa+').partition('|')
+            if header_string:
+                self._in_headers.update(parse_qsl(header_string))
+            return url
         except Exception:
             return None
 

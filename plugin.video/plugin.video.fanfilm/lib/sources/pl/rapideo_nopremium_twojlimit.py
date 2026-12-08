@@ -12,23 +12,28 @@ from typing_extensions import TypedDict, NotRequired
 import re
 
 if TYPE_CHECKING:
+    from datetime import date
     from lib.sources import SourceItem, SourceTitleAlias
 import hashlib
 import time
 from datetime import datetime
 from threading import Thread
+from concurrent.futures import ThreadPoolExecutor
 import xbmcgui
 from lib.ff import requests
 from lib.sources import SourceModule, Source
+from lib.api import kitsu as kitsu_api
 from lib.ff import cache, cleantitle, control, source_utils
 from lib.ff.source_utils import ShowData, show_data_asdict, ShowDataDict
 from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.item import FFItem
+from lib.kolang import L
 from const import const
 
 # Constants
 SEARCH_RESULTS_LIMIT = 100
+SEARCH_PAGES_LIMIT = 10
 AUTHTOKEN_EXPIRATION_HOURS = 12
 
 
@@ -138,6 +143,15 @@ class APIClient:
             return None, msg
 
         if search := search_response.get('search'):
+            # one page holds at most SEARCH_RESULTS_LIMIT files - a popular title has more on the next pages,
+            # fetched all at once (the API answers parallel requests as fast as a single one)
+            pages = range(2, min(int(search.get('search_pages') or 1), SEARCH_PAGES_LIMIT) + 1)
+            if pages:
+                def fetch_page(page: int) -> list[_FileEntry]:
+                    return (self.req.post(self.search_url, data={**data, 'page': page}).json().get('search') or {}).get('search_result') or []
+                with ThreadPoolExecutor(max_workers=len(pages)) as executor:
+                    for page_results in executor.map(fetch_page, pages):
+                        search['search_result'] = (search.get('search_result') or []) + page_results
             return search, None
 
         return None, None
@@ -326,11 +340,9 @@ class _source:
                 cache.cache_insert(self._auth_cache_key, self.api.authtoken, control.providercacheFile)
                 return True
             else:
-                xbmcgui.Dialog().notification(f"{self.PROVIDER} - Error",
-                               error_msg or 'Login failed', xbmcgui.NOTIFICATION_ERROR)
+                control.groupedInfoDialog(f'{self.PROVIDER}_login_failed', error_msg or L(32849, 'Login failed'), heading=self.PROVIDER, icon='ERROR')
         else:
-            xbmcgui.Dialog().notification(f"{self.PROVIDER} - Error",
-                           'No login credentials - check settings', xbmcgui.NOTIFICATION_ERROR)
+            control.groupedInfoDialog(f'{self.PROVIDER}_no_credentials', L(30314, 'No login credentials - check settings'), heading=self.PROVIDER, icon='ERROR')
 
         return False
 
@@ -372,11 +384,11 @@ class _source:
             premiered=premiered
         )
 
-    def sources(self, rows: list[_FileEntry] | None, hostDict: List[str], hostprDict: List[str]) -> 'Optional[List[SourceItem]]':
+    def sources(self, rows: list[_FileEntry] | None, hostDict: List[str], hostprDict: List[str]) -> 'List[SourceItem]':
         """Pass sources to sources.py"""
         if not rows:
             fflog('no sources')
-            return None
+            return []
 
         rows.sort(key=lambda k: bool(k.get('on_account')), reverse=True)
         sources = []
@@ -384,7 +396,7 @@ class _source:
             try:
                 size = row['filesize']
                 hosting = row['hosting']
-                filename = row.get('filename_long') or row.get('filename_full')
+                filename = row.get('filename_long') or row.get('filename_full') or ''
                 api_lang = row.get('translation', {}).get('language', '')
                 api_info = row.get('translation', {}).get('description', '').rstrip(' |')
                 api_quality = (row.get('more_info') or {}).get('q', '')
@@ -447,7 +459,8 @@ class _source:
     def resolve(self, url: str) -> Optional[str]:
         """Resolve download link"""
         try:
-            self.login()
+            if not self.login():
+                return None
 
             # Check if file is already on account
             existing_file = self.api.get_file_by_url(url)
@@ -469,10 +482,12 @@ class _source:
             if 'filesize' in file_info and 'filename' in file_info:
                 if not auto:
                     self.get_account_info()
+                    remaining_bytes = self.remaining_limit_bytes
                     confirmed = source_utils.confirm_transfer_dialog(
                         filename=file_info['filename_full'],
                         charge=source_utils.convert_size(file_info['chargeuser']),
-                        remaining=source_utils.convert_size(self.remaining_limit_bytes),
+                        # unknown limit (-1 / inf) would crash convert_size - omit the line instead
+                        remaining=source_utils.convert_size(int(remaining_bytes)) if 0 <= remaining_bytes < float('inf') else '',
                     )
                     if not confirmed:
                         raise Exception('Information', 'Download cancelled')
@@ -538,6 +553,9 @@ class _source:
                          for t in titles]
         search_titles = [re.sub(r' ?(\d)/', r' \1 ', t) for t in search_titles]  # Handle fractions
         search_titles = [t.replace('&', 'and') for t in search_titles]  # "Dungeons & Dragons"
+        # a superscript is a separate number in most filenames ("Accountant.2"), joined only in some ("Alien3")
+        search_titles += [cleantitle.normalize(cleantitle.getsearch(t.replace('²', ' 2').replace('³', ' 3').replace("'", "").replace("’", ""), preserve=(':')))
+                          for t in titles if t and ('²' in t or '³' in t)]
         search_titles = list(filter(None, search_titles))
         search_titles = list(dict.fromkeys(search_titles))
 
@@ -584,7 +602,13 @@ class _source:
         if error_msg:
             cache.cache_insert(self._auth_cache_key, '', control.providercacheFile)
             fflog('search error: ' + error_msg)
-            return None
+            # most likely an expired authtoken - log in again once and repeat the query
+            if getattr(self, '_relogged', True) or not self.login():
+                return None
+            self._relogged = True
+            search_results, error_msg = self.api.search_files(query)
+            if error_msg:
+                return None
 
         if search_results:
             fflog(f"search: {len(search_results.get('search_result', []))} results")
@@ -637,6 +661,13 @@ class _source:
             self._franchise_cache_key = _fkey
         relevant_franchises = self._relevant_franchises
 
+        # an anime fansub file has the Kitsu cour episode right after the romaji title ("Shingeki.no.Kyojin.The.Final.Season.07")
+        kitsu_episode_re = None
+        if season and episode and getattr(self, '_kitsu_episode', None):
+            kitsu_titles, kitsu_local_ep = self._kitsu_episode
+            names = '|'.join(r'[ ._-]+'.join(map(re.escape, name.split())) for name in kitsu_titles)
+            kitsu_episode_re = re.compile(rf'(?:{names})[ ._-]+(?:e|ep|odcinek[ ._]?)?(?!(?:19|20)\d\d(?![^\W_]))0*(\d{{1,4}})(?:v\d)?(?![^\W_])', re.I)
+
         # Episode-specific setup
         if season and episode:
             ep_en_title = self.ffitem.vtag.getEnglishTitle() or ''
@@ -655,8 +686,13 @@ class _source:
             year_in_title = re.search(r'\b\d{4}\b', self.titles[0] if self.titles else '')
             year_in_title = year_in_title[0] if year_in_title else ''
             current_year = datetime.now().year
+            episode_date: date | None = self.ffitem.date
+            episode_year: int = episode_date.year if episode_date else 0
 
         alias_cleans = source_utils.build_alias_cleans(self.titles)
+        title_filter: re.Pattern[str]
+        title_filter2: re.Pattern[str] | None
+        title_filter, title_filter2 = source_utils.build_title_filters(self.titles, is_episode=bool(season and episode))
 
         results = []
         for s in combined_results:
@@ -669,7 +705,13 @@ class _source:
                 api_season_str = str(api_info_meta.get('s') or '').strip()
                 api_episode_str = str(api_info_meta.get('e') or '').strip()
                 used_api_se = False
-                if api_season_str and api_episode_str:
+                if kitsu_episode_re and (kitsu_match := kitsu_episode_re.search(filename)):
+                    if int(kitsu_match[1]) not in (kitsu_local_ep, abs_ep):
+                        if self.debug:
+                            fflog(f'skip (kitsu episode mismatch): {filename}')
+                        continue
+                    used_api_se = True
+                if not used_api_se and api_season_str and api_episode_str:
                     try:
                         file_season = int(api_season_str)
                         file_episode = int(api_episode_str)
@@ -711,13 +753,17 @@ class _source:
             # Check year for TV shows
             if season and episode:
                 if premiered and re.search(r'\b\d{4}\b', filename):
-                    if source_utils.check_year_in_filename(filename, year, premiered, year_in_title, current_year) is False:
+                    if source_utils.check_year_in_filename(filename, year, premiered, year_in_title, current_year, episode_year) is False:
                         if self.debug:
                             fflog(f'skip (year/episode mismatch): {filename}')
                         continue
 
             # Check title match
-            match_found = source_utils.match_filename_title_parsed(filename, alias_cleans)
+            match_found = (
+                title_filter.search(filename)
+                or (title_filter2 and title_filter2.search(filename))
+                or source_utils.match_filename_title_parsed(filename, alias_cleans)
+            )
 
             # Check franchise match
             franchise_match = False
@@ -817,9 +863,13 @@ class _source:
                 return results
 
             if (self._is_anime or getattr(self, '_is_long_season', False)) and season != '01':
-                results = self._search(title, localtitle, year, '01', episode_3digit, premiered, recurrency=True)
-                if results:
-                    return results
+                # an anime S21E01 is episode {absolute} of "season 1", not episode 1 (One Piece S21E01 found S01E01)
+                absolute = getattr(self, '_absolute_episode', None)
+                season_one_episode = str(absolute).zfill(3) if absolute else (None if self._is_anime else episode_3digit)
+                if season_one_episode:
+                    results = self._search(title, localtitle, year, '01', season_one_episode, premiered, recurrency=True)
+                    if results:
+                        return results
 
         # Strategy 3: Combined episodes
         results = self._search(title, localtitle, year, season, episode, premiered, recurrency=True)
@@ -850,8 +900,10 @@ class _source:
             year = str(year) if year else ''
 
             if not recurrency:
-                self.login()
+                if not self.login():
+                    return []
                 self._tried_queries = set()
+                self._relogged = False
 
                 # Fetch account_info and account_files in parallel (both need only authtoken)
                 _account_files = {}
@@ -881,11 +933,22 @@ class _source:
                         pass
 
                 self._absolute_episode = None
+                self._kitsu_episode = None
                 if self._is_anime:
                     self._absolute_episode = self.ffitem.absolute_episode_number()
                     if self._absolute_episode:
                         if self.debug:
                             fflog(f'anime detected, absolute episode: {self._absolute_episode}')
+                    try:
+                        self._kitsu_episode = kitsu_api.romaji_episode(self.ffitem)
+                    except Exception:
+                        fflog_exc()
+                    if self._kitsu_episode:
+                        # fansub files are named after the Kitsu romaji title, not the TMDB one
+                        kitsu_titles, kitsu_local_ep = self._kitsu_episode
+                        fflog(f'kitsu: {kitsu_titles} local_ep={kitsu_local_ep}')
+                        search_titles = list(dict.fromkeys(search_titles + kitsu_titles[-1:]))
+                        self.titles = list(dict.fromkeys(self.titles + kitsu_titles))
             else:
                 search_titles = [cleantitle.normalize(cleantitle.getsearch(t, preserve=(':')))
                                                       for t in [title, localtitle] if t]
@@ -903,6 +966,7 @@ class _source:
                 episode_r = self._build_episode_code(season, episode)
 
             results = []
+            queries = []
 
             for search_title in search_titles:
                 search_title = search_title.replace(':', '')
@@ -913,19 +977,30 @@ class _source:
                 if getattr(self, '_is_long_season', False):
                     queries_to_try.append(episode.zfill(3))
 
-                for ep_query in queries_to_try:
-                    query = f"{search_title} {year_r} {ep_query}".replace('  ', ' ').strip()
+                # a movie file without the year in its name is missed by "title year", so the bare title goes too
+                year_variants = [year_r, ''] if year_r else ['']
+                for ep_query, year_part in [(ep_query, year_part) for ep_query in queries_to_try for year_part in year_variants]:
+                    queries.append(f"{search_title} {year_part} {ep_query}".replace('  ', ' ').strip())
 
-                    search_results = self._fetch_search_results(query)
-                    if not search_results:
-                        continue
+            # Kitsu cour title + cour episode ("shingeki no kyojin the final season 07", "naruto shippuuden 414")
+            if not recurrency and getattr(self, '_kitsu_episode', None):
+                kitsu_titles, kitsu_local_ep = self._kitsu_episode
+                queries.append(f'{kitsu_titles[0]} {kitsu_local_ep:02d}')
 
-                    combined_results = self._combine_search_and_account_results(
-                        search_results, account_files_map_base)
+            # the API answers parallel requests as fast as a single one, so all queries go at once
+            queries = list(dict.fromkeys(queries))
+            with ThreadPoolExecutor(max_workers=max(len(queries), 1)) as executor:
+                fetched = list(executor.map(self._fetch_search_results, queries))
+            for search_results in fetched:
+                if not search_results:
+                    continue
 
-                    if combined_results:
-                        filtered = self._filter_results(combined_results, season, episode, year, premiered)
-                        results.extend(filtered)
+                combined_results = self._combine_search_and_account_results(
+                    search_results, account_files_map_base)
+
+                if combined_results:
+                    filtered = self._filter_results(combined_results, season, episode, year, premiered)
+                    results.extend(filtered)
 
             # If search returned nothing for all queries, still check account files directly
             # (covers files uploaded manually by the user that the search engine doesn't index)

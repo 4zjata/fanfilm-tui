@@ -2,6 +2,7 @@
 from __future__ import annotations
 from typing import Optional, Any, Callable, List, TYPE_CHECKING
 from pathlib import Path
+import os
 from attrs import fields
 if TYPE_CHECKING:
     from .xbmcplugin import _Item as Item, PluginDirectory
@@ -9,6 +10,8 @@ if TYPE_CHECKING:
 
 
 def find_kodi_path() -> Path:
+    if profile := os.environ.get('FF_PROFILE_DIR'):
+        return Path(profile).expanduser().resolve()
     for path in (
         Path(__file__).parent.parent.parent.parent,
         '~/.kodi',

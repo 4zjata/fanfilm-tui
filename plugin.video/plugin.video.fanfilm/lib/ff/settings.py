@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 from pathlib import Path
-from threading import Lock
+from threading import Lock, RLock
 import json
 import re
 from copy import deepcopy
@@ -112,7 +112,7 @@ class SettingsManager:
 
     def __init__(self, *, k19log: bool = True, safe: bool = False) -> None:
         #: Access lock
-        self.lock = Lock()
+        self.lock = RLock()
         #: The addon.
         self._addon: Optional[Addon] = None
         #: K20+ settings object.
@@ -195,6 +195,7 @@ class SettingsManager:
         if self.k19log:
             fflog(f'K19 outdated set setting {id!r}', stack_depth=stack_depth+1)
         self.addon.setSetting(id, value)
+        self.reset()  # cached Settings is a snapshot of another Addon() instance, it doesn't see this write
 
     @overload
     def __getattr__(self, key: Literal['getBool']) -> Callable[[str], bool]: ...
@@ -242,7 +243,15 @@ class SettingsManager:
             #     self._settings = self._addon.getSettings()
             if key.startswith('set'):
                 # Addon().getSettings.setString(name, val) not works! Use old method.
-                return getattr(self._addon, f'setSetting{key[3:]}')
+                setter = getattr(self.addon, f'setSetting{key[3:]}')
+
+                def set_and_reset(*args, **kwargs) -> Any:
+                    """Set value and drop cached Settings (snapshot of another Addon() instance, it doesn't see this write)."""
+                    result = setter(*args, **kwargs)
+                    self.reset()
+                    return result
+
+                return set_and_reset
             # special case, if kodi recall the plugin settings are corrupted, need to be reset
             if self.safe:
                 # proxy to allow settings reset on corruption
@@ -636,6 +645,15 @@ class AdvancedSettings:
                     return {}
             except OSError:
                 return {}  # no file
+            except ET.ParseError:
+                try:
+                    empty = not path.stat().st_size
+                except OSError:
+                    empty = True
+                if empty:
+                    return {}  # empty file, same as no file
+                fflog_exc()
+                return {}
             except Exception:
                 fflog_exc()
                 return {}

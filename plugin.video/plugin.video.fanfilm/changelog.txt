@@ -1,0 +1,302 @@
+2026.10.03.1
+— scrapery —
+- fix tb7/xt7/gb7
+
+2026.10.03.0
+— scrapery —
+- automatyczne pobieranie tokenu netmirror (wymaga odczekania 40 sekund od startu serwisu FanFilm)
+- przyśpieszenie wyszukiwania w tb7/xt7/gb7
+- poprawa wyszukiwania w rapideo/twojlimit/nopremium
+- fix animezone/shinden
+— core —
+- poprawa obsługi wątków na Android i py < 3.11.7
+
+2026.09.28.0
+— scrapery —
+- fix rapideo/nopremium/twojlimit, tb7/xt7/gb7, wrzucaj m.in. lepsze wyszukiwanie seriali,
+- fix netmirror (m.in. fallback OTP)
+- fix bibloteki w tb7/xt7/gb7
+- przyśpieszenie działania tb7/xt7/gb7
+- fix videasy
+- fix MovieBox
+- fix maxvod
+- fix cda
+- external - lepsze rozpoznawanie języków
+— core —
+- zmiana systemu aliasów z trakt na tmdb - do przełączenia w const: const.media.aliases_service
+— serwisy —
+- poprawa autoryzacji Trakt
+- poprawa wykrywania obejrzanych w Trakt
+
+2026.09.21.0
+— scrapery —
+- fix riverstream, novahd
+— core —
+- fix wycieku pamięci na k22
+- fix zawieszania się okna źródeł
+- fix błędu z niewyświetlaniem niektórych list
+- fix drobnych błędów
+
+2026.09.14.0
+— core —
+- naprawiono metaklasę SWIG dla Pythona 3.14 i klas dziedziczących po Kodi
+
+2026.09.06.2
+— scrapery —
+- fix jellyfin/jellycon
+— core —
+- fix webserwera
+
+2026.09.06.1
+— scrapery —
+- fix maxvod - część hostów
+— core —
+- fix procesu biblioteki
+
+2026.09.06.0
+— core —
+- fallback na odczyt starych ustawień biblioteki
+
+2026.09.03.0
+— scrapery —
+- nowy scraper Filmu [EN]
+- fix maxvod
+— core —
+- fix zapisu plików do biblioteki na niektórych systemach
+
+2026.08.31.1
+— scrapery —
+- fix ninateka
+- fix filman
+— core —
+- fix wykrywania braku Widevine
+
+2026.08.31.0
+— gui —
+- fix komunikatów o ciasteczkach/logowaniu
+— scrapery —
+- nowy scraper CineSU [EN]
+- nowy scraper FluxTV [EN]
+- nowy scraper RiveStream [EN]
+- nowy scraper MovieBox [EN]
+- nowy scraper 4KHDHub [EN]
+- usunięcie Cineby [EN]
+- usunięcie Dessu-online [PL][anime]
+- połączenie vidzee z dahmermovies
+- fix xt7/tb7/gt7, fix odczytu plików w bibliotece
+- fix filman
+- fix netmirror - lepsza obsługa kodu OTP
+- fix sesji w kilku scraperach
+- fix webstreamer
+- fix dahmermovies - wymaga ciasteczka z https://p.111477.xyz/
+— core —
+- poprawa odczytu/zapisu stanu oglądania/historii w lokalnej bazie kodi
+- fix IMDb - wymaga skorzystania z skryptu TM celem zalogowania na swoje konto, bądź uzyskania ID innych użytkowników
+- naprawa własnych list, ocen IMDb
+- domyślne włączenie wszystkich darmowych scraperów
+- nowy system dodawania elementów do biblioteki - oparty na listach poszczególnych serwisów.
+- poprawa zapisywania plików strm
+- poprawa odtwarzania plików AVI
+- poprawki w tłumaczeniach
+
+2026.08.10.3
+— core —
+- hotfix odczytu bazy danych
+
+2026.08.10.2
+— scrapery —
+- poprawa parowania Netmirror z skryptu TM
+
+2026.08.10.1
+— gui —
+- dodanie parowania Netmirror do menu narzędzia
+
+2026.08.10.0
+— scrapery —
+- nowy scraper Cineby [EN]
+- usunięcie martwych scraperów: nflixtv, hdmovix, dulo [EN]
+- fix webstreamer
+- fix obsługi kodu OTP w netmirror
+
+2026.08.05.0
+— scrapery —
+- nowy scraper anime MioroSubs [PL]
+- nowy scraper drama KissKH [EN]
+- fix external Crunchyroll
+- fix external - wykrywanie wersji językowych
+- fix cda, maxvod, starekino
+- fix netmirror, dodanie pewnych zabezpieczeń
+- drobne poprawki: ekinotv, tb7_xt7, goojara
+— core —
+- upnext - poprawa wykrywania kolejnych odcinków.
+- fix obsady w szczegółach
+
+2026.07.23.1
+— scrapery —
+- nowy scraper novahd [EN]
+— core —
+- poprawa obsługi katalogów kodi
+
+2026.07.21.3
+— core —
+- poprawa działania skryptu TM dla netmirror (wymaga aktualizacji skryptu)
+
+2026.07.21.2
+— scrapery —
+- netmirror - wymagany kod z netmirror.gg/tv (w ustawieniach bądź za pomocą skryptu TM)
+— serwisy —
+- poprawa stronnicowania trakt
+
+2026.07.21.1
+— gui —
+- fix tłumaczeń
+
+2026.07.21.0
+— scrapery —
+- fix animezone, shinden
+- nowy scraper maxvod.tv [PL]
+- nowy scraper nflixtv.cc [EN]
+— resolvers —
+- fix wrzucaj
+- add upn to custom resolvers
+- enable abbys
+
+2026.07.19.0
+— scrapery —
+- fix netmirror
+- fix cdahd
+
+2026.07.05.2
+— scrapery —
+- fix netmirror
+
+2026.07.05.1
+— scrapery —
+- fix netmirror
+
+2026.07.05.0
+— scrapery —
+- fix videasy
+- fix netmirror
+- fix premiumsmart
+— serwisy —
+- fix Trakt (m.in postęp seriali)
+— gui —
+- fix domyślnych widoków dla kilku sekcji
+— core —
+- optymalizacja kodu
+
+2026.07.02.1
+— scrapery —
+- fix rapideo/nopremium/twojlimit - poprawa rozpoznawania materiałów na koncie
+— gui —
+- fix koloru na liście źródeł dla kilku scraperów
+— core —
+- fix py3.8
+
+2026.07.02.0
+— scrapery —
+- nowy scraper premium gb7.pl [PL]
+- nowy scraper seriale.vip [PL]
+- nowy scraper anime Lycoris Cafe [PL]
+- nowy scraper dulo.tv [EN]
+- nowy scraper megacloudx [EN]
+- nowy scraper hdmovix [EN]
+- nowy scraper vidcore [EN]
+- nowy scraper vaplayer [EN]
+- fix streamimdb
+- filmyonline - obsługa ciasteczek
+- fix rapideo/nopremium/twojlimit/xt7/tb7/gb7/wrzucaj - rozpoznawanie materiałów pobranych
+— core —
+- fix autoodtwarzania
+- optymalizacja kodu
+- fix paginacji w trakt
+— resolvers —
+- doodstream fix
+
+2026.06.23.0
+— scrapery —
+- fix plex/jellyfin/rapideo/nopremium/twojlimit/xt7/tb7
+- nowy scraper vixscr [EN]
+- usunięcie goatapi
+— core —
+- fix detekcji języków/napisów
+- fix Up Next
+
+2026.06.15.3
+— hotfix —
+- fix uwierzytelniania trakt
+
+2026.06.15.2
+— scrapery —
+- fi dialogu ponownego pobierania w tb7/xt7
+
+2026.06.15.1
+— scrapery —
+- fix tb7/xt7
+- fix webstream filename
+- lepsze porównywanie dla netmirror
+
+2026.06.15.0
+— scrapery —
+- nowy scraper goatapi (EN)
+- fix netmirror - działanie bez ciasteczek, działa na Kodi 21
+- fix plex/jellyfin (lepsza detekcja materiałów), przepisanie scraperów
+- fix webstreamer
+- fix external
+- fix ekino (obsługa linków wrzucaj)
+- fix wrzucaj
+- fix wyszukiwania filman
+- usunięcie scrapera playimdb, vsembed, vidsrc - brak możliwości obsługi Cloudnestra ze względu na indywidualne zabezpieczenia CF dla materiału
+- drobne fixy i poprawki
+— serwisy —
+- poprawa autoryzacji Trakt
+- autoryzacja IMDb - za pomocą ciasteczek
+- obsługa własnych list IMDb (po autoryzacji)
+— core —
+- uporządkowanie działów Moje Filmy/Moje Seriale
+- dodanie katalogu "Następne odcinki" - niezależne od Trakt
+- system obsługi własnych resolverów
+- system wyświetlania zmian po aktualizacji, oraz poprzez Narzędzia - Ostatnie zmiany
+- drobne fixy i poprawki
+
+2026.05.30.3
+— scrapery —
+- fix wyszukiwania filman
+
+2026.05.30.2
+— scrapery —
+- fix filman
+
+2026.05.30.1
+— scrapery —
+- fix rapideo API
+
+2026.05.30.0
+— scrapery —
+- nowy scraper - streamimdb (EN),
+- nowy scraper - vidzee (EN),
+- usunięcie scraperów flixhq/himovies/zerion - martwe strony,
+- filman - nie są wymagane już ciasteczka - wystarczy login i hasło.
+- fix netmirror (zmiana domeny - konieczne przeładowanie ciastek oraz aktualizacja skryptu TamperMonkey)
+- fix rapideo/nopremium/twojlimit
+- fix xt7/tb7 - fix sesji
+- fix cda
+- fix anime
+- fix webstreamer
+- fix zaluknij
+— core —
+- obsługa UpNext (monit o odtworzenie kolejnego odcinka serialu) - obsługuje zarówno wtyczkę z oficjalnego repozytorium Kodi, jak też 2 najpopularniejsze forki:
+—  https://github.com/MoojMidge/service.upnext
+—  https://github.com/nat80/service.upnext
+   Jest to zewnętrzna, niezależna od Team FF wtyczka, także wymaga ustawienia przez usera własnej, odpowiadającej mu konfiguracji. Wbrew prostej zmianie w kodzie, kosztowało nas to dużo czasu żeby integracja była jak najprostsza bez ostrej ingerencji w kod FanFilm. I można powiedzieć że się udało dzięki nowemu podejściu do struktury działania, plików jaki jest w nowym FanFilm.
+- obsługa regex dla funkcji z TM (netmirror/ekino)
+
+2026.05.21.2
+— scraper —
+- fix anime
+- nowe scrapery - AleFlmy (YT), KinoŚwiat (YT), Kino afrykańskie (YT), YesMovies (EN)
+- fix rapideo/xt7
+- fix stalkervod
+- fix scraperów EN
+- usunięcie wizja.cc - serwis martwy

@@ -19,7 +19,7 @@ from typing import Dict, List, Optional, Tuple, TypedDict
 
 from lib.ff import cache, control, requests
 from lib.ff.log_utils import fflog, fflog_exc
-from lib.ff.source_utils import DEFAULT_UA
+from lib.ff.source_utils import DEFAULT_UA, roman_to_int
 
 # Mapowanie macron vowels (Hepburn romanization) → double vowels
 _MACRON_MAP = str.maketrans('āīūēō', 'aiueo')
@@ -106,6 +106,23 @@ def normalize_romaji(text: str) -> str:
     # Normalizuj warianty numeracji sezonów: "2nd season" → "season 2", "3rd season" → "season 3"
     text = re.sub(r'(\d+)(?:st|nd|rd|th)\s+season', r'season \1', text)
     return re.sub(r'\s+', ' ', text).strip()
+
+
+def normalize_series_title(text: str) -> str:
+    """normalize_romaji + końcowy numer sezonu → "season N" (do porównań tytułów serii).
+
+    Kitsu: "... Odekakechuu 2nd Season", animezone/shinden: "... Odekakechuu II" → oba "... season 2".
+    Strony: "Slime Datta Ken 3" → "... season 3", "JoJo ... Part 3: Stardust Crusaders" → "jojo ... stardust crusaders".
+    """
+    text = re.sub(r' part \d+ (?=\w)', ' ', normalize_romaji(text))
+    return re.sub(r'(?<! part)(?: season)? (ii|iii|iv|vi{0,3}|ix|x|[2-9])$',
+                  lambda m: f' season {m.group(1) if m.group(1).isdigit() else roman_to_int(m.group(1))}', text)
+
+
+def series_season(norm_title: str) -> Optional[int]:
+    """Numer sezonu z tytułu po normalize_series_title ("... season 3" → 3), None gdy brak."""
+    match = re.search(r' season (\d+)', norm_title)
+    return int(match.group(1)) if match else None
 
 
 def get_cour_structure(tmdb_id: Optional[str]) -> Optional[List[CourInfo]]:
@@ -258,6 +275,26 @@ def resolve_cour(cours: List[CourInfo], ffitem) -> Tuple[Optional[CourInfo], Opt
         cour, local_ep = map_episode(cours, abs_ep)
 
     return cour, local_ep
+
+
+def romaji_episode(ffitem) -> Optional[Tuple[List[str], int]]:
+    """
+    Tytuły romaji odcinka anime i jego numer w courze — do wyszukiwania plików z fansubów
+    ("Shingeki.no.Kyojin.The.Final.Season.07", "Naruto.Shippuuden.414").
+    Zwraca ([tytuł coura, tytuł serii bez łuku/sezonu], local_ep) lub None.
+    """
+    show = ffitem.show_item
+    cours = get_cour_structure(str(show.tmdb_id)) if show and show.tmdb_id else None
+    if not cours:
+        return None
+    cour, local_ep = resolve_cour(cours, ffitem)
+    if not cour or not local_ep:
+        return None
+    title = normalize_romaji(cour['title'])
+    # seria bez łuku/sezonu: "Kimetsu no Yaiba: Hashira Geiko-hen" → "kimetsu no yaiba"
+    base = normalize_romaji(re.sub(r'\s*:[^:]*-hen$', '', strip_season_suffix(cour['title'])[0]))
+    base = re.sub(r' (?:(?:the )?final season|season \d+|part \d+|tv)\b.*$', '', base).strip() or title
+    return list(dict.fromkeys([title, base])), local_ep
 
 
 def map_episode(cours: List[CourInfo], abs_ep: int) -> Tuple[Optional[CourInfo], Optional[int]]:

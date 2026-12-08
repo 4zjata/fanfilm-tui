@@ -24,7 +24,7 @@ from .db import Lock, sql_dump
 from .dir_defs import VideoSequenceMixin
 from .settings import settings, advanced_settings
 from .calendar import fromisoformat
-from .log_utils import fflog
+from .log_utils import fflog, fflog_exc
 from .control import plugin_url, ff2_plugin_url, ff3a_plugin_url
 from const import const
 if TYPE_CHECKING:
@@ -133,19 +133,23 @@ if const.dev.kodidb.ver:
 # auto-detect latest DB file exists
 if not vdb_ver:
     log_path = Path(translatePath('special://logpath')) / 'kodi.log'
-    with open(log_path, encoding='utf-8', errors='ignore') as f:
-        # read first 1000 lines
-        for i, line in zip(range(1000), f):
-            if 'Running database version MyVideos' in line:
-                vdb_ver = line.partition('MyVideos')[2].strip()
-                if vdb_ver.isdecimal():
-                    break
-            elif 'Attempting to update the database MyVideos' in line:
-                vdb_ver = line.rpartition(' to ')[2].strip()
-                if vdb_ver.isdecimal():
-                    break
-        else:
-            vdb_ver = '131'  # fallback to latest known version
+    try:
+        with open(log_path, encoding='utf-8', errors='ignore') as f:
+            # read all lines
+            for line in f:
+                if 'Running database version MyVideos' in line:
+                    vdb_ver = line.partition('MyVideos')[2].strip()
+                    if vdb_ver.isdecimal():
+                        break
+                elif 'Attempting to update the database MyVideos' in line:
+                    vdb_ver = line.rpartition(' to ')[2].strip()
+                    if vdb_ver.isdecimal():
+                        break
+            else:
+                vdb_ver = '131'  # fallback to latest known version
+    except OSError as exc:
+        fflog.warning(f'Failed to read {log_path} for MyVideos version: {exc}')
+        vdb_ver = '131'  # fallback to latest known version
 
 
 class MySqlCredentials(TypedDict):
@@ -439,6 +443,24 @@ class KodiVideoDB(KodiRpc):
                                  play_count=play_count or 0, played_at=parse_datetime(played_at),
                                  time_s=time_s or 0, total_s=total_s or 0)
         return None
+
+    def mark_watched(self, ref: MediaRef, *, watched: bool = True) -> None:
+        """Set (un)watched directly in Kodi video DB via JSON-RPC (works for non-library items too)."""
+        plugin = plugin_url.rstrip('/')
+        if ref.is_movie:
+            link = f'{plugin}/play/movie/{ref.ffid}'
+        elif ref.is_episode:
+            link = f'{plugin}/play/show/{ref.ffid}/{ref.season}/{ref.episode}'
+        else:
+            return
+        try:
+            self.rpc('Files.SetFileDetails', params={
+                'file': link, 'media': 'video',
+                'playcount': 1 if watched else 0,
+                'resume': {'position': 0, 'total': 0},
+            })
+        except Exception:
+            fflog_exc()
 
     def get_play_by_url(self, url: Union[str, Sequence[str]], *, tries: int = 3) -> Optional[KodiVideoInfo]:
         """"Return played or playing video by its URL (plugin://...)."""

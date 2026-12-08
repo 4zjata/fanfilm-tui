@@ -18,12 +18,14 @@
 from __future__ import annotations
 import sys
 import os.path
+import time
 from urllib.parse import parse_qsl
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Optional, Union, Any, Tuple, List, Dict, Iterator, Sequence, Callable, ClassVar, overload, TYPE_CHECKING
 from typing_extensions import Literal
 from attrs import define, field
+from const import const
 
 import xbmc
 import xbmcaddon
@@ -33,6 +35,7 @@ import xbmcvfs
 
 from .locales import kodi_locale
 from .settings import settings
+from .threads import Lock, Timer
 from ..kolang import L
 if TYPE_CHECKING:
     from .kotools import Notification
@@ -296,6 +299,43 @@ def infoDialog(message, heading=addonInfo("name"), icon="", time=3000, sound=Fal
     elif icon == "ERROR":
         icon = xbmcgui.NOTIFICATION_ERROR
     dialog().notification(heading, message, icon, time, sound=sound)
+
+
+# key -> (first_call_ts, pending_timer). One lock, one dict, one extra float: kept
+# deliberately simple - no separate queue/burst-counter machinery.
+_pending: Dict[str, Tuple[float, 'Timer']] = {}
+_lock = Lock()
+_next_slot = 0.0  # next allowed time (epoch seconds) to show any grouped notification
+
+
+def groupedInfoDialog(key: str, message: str, heading=addonInfo("name"), icon="",
+                       debounce: float = const.tune.notify.debounce, max_wait: float = const.tune.notify.max_wait) -> None:
+    """Collapse repeated calls sharing `key` into one popup: waits `debounce` seconds
+    of silence, but never longer than `max_wait` since the first call. Popups for
+    different keys are still spaced apart (const.tune.notify.queue_gap) so they never
+    visually overlap."""
+    now = time.time()
+    with _lock:
+        first_ts, timer = _pending.get(key, (now, None))
+        if timer:
+            timer.cancel()
+        wait = max(0.0, min(debounce, max_wait - (now - first_ts)))
+        timer = Timer(wait, _show, args=(key, message, heading, icon))
+        _pending[key] = (first_ts, timer)
+        timer.start()
+
+
+def _show(key: str, message: str, heading: str, icon: str) -> None:
+    global _next_slot
+    with _lock:
+        _pending.pop(key, None)
+        now = time.time()
+        delay = max(0.0, _next_slot - now)
+        _next_slot = now + delay + const.tune.notify.queue_gap
+    if delay:
+        Timer(delay, infoDialog, args=(message,), kwargs={'heading': heading, 'icon': icon}).start()
+    else:
+        infoDialog(message, heading=heading, icon=icon)
 
 
 def notification(

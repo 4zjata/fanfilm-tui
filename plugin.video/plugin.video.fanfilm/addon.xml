@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<addon id="plugin.video.fanfilm" name="FanFilm" version="2026.05.30.1" provider-name="FF Team">
+<addon id="plugin.video.fanfilm" name="FanFilm" version="2026.10.03.1" provider-name="FF Team">
     <requires>
         <import addon="xbmc.python" version="3.0.0"/>
         <import addon="script.module.requests"/>
@@ -7,7 +7,7 @@
         <import addon="plugin.video.youtube" optional="true"/>
         <import addon="script.module.pyxbmct"/>
         <import addon="script.module.resolveurl"/>
-        <import addon="script.fanfilm.media" version="2026.04.01.0"/>
+        <import addon="script.fanfilm.media" version="2026.08.31.0"/>
         <import addon="script.module.inputstreamhelper"/>
         <import addon="script.module.myconnpy"/>
         <import addon="service.upnext" optional="true"/>

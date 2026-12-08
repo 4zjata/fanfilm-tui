@@ -1,0 +1,365 @@
+[
+  {
+    "path": "lib/sources/xx/plex.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/xx/external.py",
+    "status": "kept-local-removal"
+  },
+  {
+    "path": "lib/sources/xx/jellyfin.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/vidcore.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/notorrent.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/moonflix.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/yesmovies.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/rivestream.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/filmu.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/webstreamr.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/cinesu.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/vaplayer.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/fluxtv.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/kisskh.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/dahmermovies.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/fourkhdhub.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/moviebox.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/videasy.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/multivid.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/netmirror.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/en/onlyflix.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/vodpl.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/zaluknijcc.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/ninateka.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/cdahd.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/ekinotv.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/obejrzyj_filmy.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/cda.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/shinden.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/animezone.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/miorosubs.py",
+    "status": "added",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/filman.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/maxvod.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/starekino.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/frixysubs.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/wrzucaj.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/tb7_xt7.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/sources/pl/rapideo_nopremium_twojlimit.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/cache.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/player.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/source_utils.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 3
+  },
+  {
+    "path": "lib/ff/libtools.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/lists.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 4
+  },
+  {
+    "path": "lib/ff/info.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 1
+  },
+  {
+    "path": "lib/ff/trakt.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 1
+  },
+  {
+    "path": "lib/ff/item.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 2
+  },
+  {
+    "path": "lib/ff/kotools.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/tricks.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 1
+  },
+  {
+    "path": "lib/ff/utils.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/workers.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 1
+  },
+  {
+    "path": "lib/ff/settings.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 1
+  },
+  {
+    "path": "lib/ff/control.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/kodidb.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/sources.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/upnext.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/ff/db/db.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/api/tmdb.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/api/justwatch.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/api/trakt.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolution": "upstream API, keeps native lib imports"
+  },
+  {
+    "path": "lib/api/imdb.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolution": "upstream API, keeps native lib imports"
+  },
+  {
+    "path": "lib/api/justwatch_queries.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/api/kitsu.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "const.py",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 5
+  },
+  {
+    "path": "cdefs.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "resources/settings.xml",
+    "status": "merged",
+    "conflicts": 0,
+    "resolution": "upstream schema with fork-only settings and local-only node edits"
+  },
+  {
+    "path": "web/mod/fanfilm.user.js",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "web/index.html",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "lib/defs.py",
+    "status": "merged",
+    "conflicts": 0
+  },
+  {
+    "path": "resources/language/resource.language.pl_pl/strings.po",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 2
+  },
+  {
+    "path": "resources/language/resource.language.en_gb/strings.po",
+    "status": "merged",
+    "conflicts": 0,
+    "resolved_conflicts": 2
+  }
+]

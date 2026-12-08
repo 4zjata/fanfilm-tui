@@ -19,6 +19,7 @@ if os.environ.get('FF_FAKE') == '1':
 cmdline_argv: List[str] = []
 FAKE: bool = not SUBINTERPRETER
 MOCK: bool = False
+DEBUG_LEFTOVER_OBJECTS: int = 0
 
 # Path to the top-level fanfilm folder.
 top_ff_path = Path(__file__).parent

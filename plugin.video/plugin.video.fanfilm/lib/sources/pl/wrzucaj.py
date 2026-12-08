@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from lib.sources import SourceItem, SourceTitleAlias
 from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
+from lib.kolang import L
 from const import const
 from lib.ff.item import FFItem
 
@@ -390,6 +391,7 @@ class _WrzucajSource:
                 fflog(f'{self.PROVIDER}: logged in, tier={tier}')
                 return True
             fflog(f'{self.PROVIDER}: login failed')
+            control.groupedInfoDialog(f'{self.PROVIDER}_login_failed', L(32849, 'Login failed'), heading=self.PROVIDER, icon='ERROR')
         except Exception:
             fflog_exc()
         return False
@@ -482,6 +484,10 @@ class WrzucajVideo(_WrzucajSource):
                 return []
 
             alias_cleans = source_utils.build_alias_cleans(filter(None, (item_title, item_orig)))
+            title_filter: re.Pattern[str]
+            title_filter2: re.Pattern[str] | None
+            title_filter, title_filter2 = source_utils.build_title_filters(
+                filter(None, (item_title, item_orig)), is_episode=want_season is not None)
 
             queries_to_try = [query]
             if item_orig and item_orig.lower() != query.lower():
@@ -504,7 +510,11 @@ class WrzucajVideo(_WrzucajSource):
                         continue
                     parsed = source_utils.parse_filename_title(card['filename'])
 
-                    if alias_cleans and not source_utils.match_parsed_title(parsed['title'], alias_cleans):
+                    if alias_cleans and not (
+                        title_filter.search(card['filename'])
+                        or (title_filter2 and title_filter2.search(card['filename']))
+                        or source_utils.match_parsed_title(parsed['title'], alias_cleans)
+                    ):
                         if self.debug:
                             fflog(f'skip (title mismatch): {card["filename"]}')
                         continue
@@ -716,6 +726,10 @@ class WrzucajFiles(_WrzucajSource):
                     f'wrzucaj.2: title={item_title!r} local={item_local!r} year={item_year} s={want_season} e={want_episode} tier={tier}')
 
             alias_cleans = source_utils.build_alias_cleans(filter(None, (item_title, item_local)))
+            title_filter: re.Pattern[str]
+            title_filter2: re.Pattern[str] | None
+            title_filter, title_filter2 = source_utils.build_title_filters(
+                filter(None, (item_title, item_local)), is_episode=want_season is not None)
 
             queries = [self._to_search_query(item_title)]
             if item_local and item_local.lower() != item_title.lower():
@@ -738,7 +752,11 @@ class WrzucajFiles(_WrzucajSource):
                         continue
                     parsed = source_utils.parse_filename_title(card['filename'])
 
-                    if alias_cleans and not source_utils.match_parsed_title(parsed['title'], alias_cleans):
+                    if alias_cleans and not (
+                        title_filter.search(card['filename'])
+                        or (title_filter2 and title_filter2.search(card['filename']))
+                        or source_utils.match_parsed_title(parsed['title'], alias_cleans)
+                    ):
                         if self.debug:
                             fflog(f'skip (title mismatch): {card["filename"]}')
                         continue

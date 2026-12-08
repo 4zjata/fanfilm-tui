@@ -17,6 +17,8 @@
 """
 
 import re
+import json
+from urllib.parse import urljoin
 from resolveurl.lib import helpers
 from resolveurl import common
 from resolveurl.resolver import ResolveUrl, ResolverError
@@ -27,19 +29,35 @@ class VidneoResolver(ResolveUrl):
     domains = ['vidneo.cc']
     pattern = r'(?://|\.)(vidneo\.cc)/(?:e/)?([0-9a-zA-Z]+)'
 
-    def get_media_url(self, host, media_id):
+    def get_media_url(self, host, media_id, subs=False):
         web_url = self.get_url(host, media_id)
         headers = {
             'User-Agent': common.RAND_UA,
             'Referer': 'https://vidneo.cc/',
         }
         html = self.net.http_GET(web_url, headers=headers).content
+        match = re.search(r'({\\"src.+})]}]', html)
+        if match:
+            try:
+                data = json.loads(match.group(1).replace('\\', ''))
+                if isinstance(data, dict) and isinstance(data.get('src'), str):
+                    stream = urljoin(web_url, data['src']) + helpers.append_headers(headers)
+                    if subs:
+                        subtitles = {item['label']: urljoin(web_url, '/api' + item['vttPath'])
+                                     for item in data.get('subtitleTracks', [])
+                                     if isinstance(item, dict) and isinstance(item.get('label'), str)
+                                     and isinstance(item.get('vttPath'), str)}
+                        return stream, subtitles
+                    return stream
+            except (ValueError, TypeError):
+                pass
         # vidneo is a Next.js embed; the HLS master path is embedded in the RSC
         # payload as  "src":"/hls/<id>/master.m3u8"  (quotes escaped in the raw HTML).
         m = re.search(r'(/hls/[a-zA-Z0-9]+/master\.m3u8)', html)
         if m:
             stream = 'https://vidneo.cc' + m.group(1)
-            return stream + helpers.append_headers(headers)
+            stream += helpers.append_headers(headers)
+            return (stream, {}) if subs else stream
         raise ResolverError('Vidneo: nie znaleziono strumienia')
 
     def get_url(self, host, media_id):

@@ -1,0 +1,25 @@
+{
+  "fanfilm": {
+    "repository": "https://github.com/fanfilm-pl/repository.fanfilm",
+    "commit": "c2278120cb56e2095ab9fcac243b6478adee6ee3",
+    "version": "2026.10.03.1",
+    "sha256": "e5b10a16c4d6510a3f09ffd3867d8d1ab20911299e09983ad0006622ff189cc0"
+  },
+  "baseline": {
+    "commit": "8dd96ad6ba565c21d75477bf4efd1b2fc7870aed",
+    "version": "2026.07.23.1",
+    "sha256": "9066b40ed10ac0689fde835961db1ac301ca9b8586dce5a92809f0bf63037c7e"
+  },
+  "resolveurl": {
+    "repository": "https://github.com/Gujal00/ResolveURL",
+    "commit": "ede98ad5e24124c5c4e63a67651b793442a3cbe6",
+    "version": "5.1.213"
+  },
+  "fork_only_providers": ["seadex", "torrentio", "torrentio_anime", "vidlink", "vsembed_vidsrc", "playimdb"],
+  "custom_resolvers": ["myfeminist.py", "vidneo.py"],
+  "moves": {
+    "lib/sources/xx/netmirror.py": "lib/sources/en/netmirror.py",
+    "lib/sources/xx/moonflix.py": "lib/sources/en/moonflix.py",
+    "lib/sources/xx/notorrent.py": "lib/sources/en/notorrent.py"
+  }
+}

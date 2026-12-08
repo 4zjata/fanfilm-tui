@@ -97,17 +97,16 @@ class DownloadProgressTracker:
             return
 
         import time
-        try:
-            percent_val = int(percentage.replace("%", ""))
-        except:
-            percent_val = 0
-            
-        try:
-            downloaded_val = float(downloaded)
-        except:
-            downloaded_val = 0.0
-
         with self.lock:
+            previous = self.active_downloads.get(fileName) or next((x for x in self.history if x['filename'] == fileName), {})
+            try:
+                percent_val = int(str(percentage).replace("%", ""))
+            except (ValueError, TypeError):
+                percent_val = previous.get('percent', 0)
+            try:
+                downloaded_val = float(downloaded)
+            except (ValueError, TypeError):
+                downloaded_val = previous.get('downloaded', 0.0)
             # Maintain single active properties for backwards compatibility
             self.filename = fileName
             self.state = state
@@ -115,7 +114,7 @@ class DownloadProgressTracker:
             self.percent = percent_val
             self.downloaded = downloaded_val
 
-            if state in ("finished", "broken", "stopped") or percentage == "100%":
+            if state in ("finished", "broken", "stopped"):
                 self.finished = True
                 self.active_downloads.pop(fileName, None)
                 
@@ -125,15 +124,18 @@ class DownloadProgressTracker:
                     existing['state'] = state
                     existing['percent'] = max(percent_val, existing.get('percent', 0))
                     existing['speed'] = speed
+                    existing['downloaded'] = downloaded_val
                 else:
                     self.history.insert(0, {
                         'filename': fileName,
                         'percent': percent_val,
                         'state': state,
-                        'speed': speed
+                        'speed': speed,
+                        'downloaded': downloaded_val,
                     })
             else:
                 self.finished = False
+                self.history[:] = [x for x in self.history if x['filename'] != fileName]
                 self.active_downloads[fileName] = {
                     'filename': fileName,
                     'percent': percent_val,
@@ -150,6 +152,24 @@ class DownloadProgressTracker:
     def get_history(self):
         with self.lock:
             return self.history.copy()
+
+    def restore_history(self):
+        """Restore persisted jobs, treating interrupted processes as stopped."""
+        import os
+        import xbmcgui
+        from lib.ff import control
+        if not os.path.isfile(control.downloadsFile):
+            return
+        downloader.prepareDatabase()
+        with downloader.database_connection(control.downloadsFile) as connection:
+            rows = connection.execute('SELECT filename, percentage, downloaded, state, speed, id_downloading FROM download_manager ORDER BY rowid DESC LIMIT 200').fetchall()
+        for name, percent, downloaded, state, speed, identifier in reversed(rows):
+            if name in self.get_active_downloads():
+                continue
+            if state not in ('finished', 'broken', 'stopped') and not xbmcgui.Window(10000).getProperty(identifier or ''):
+                state = 'stopped'
+                downloader.update(name, percent, downloaded, state, '')
+            self.update(name, percent, downloaded, state, '' if state == 'stopped' else speed)
 
     def remove_active_download(self, filename):
         with self.lock:
@@ -199,13 +219,53 @@ def custom_dl_update(fileName, percentage="", downloaded="", state="running", sp
     dl_tracker.update(fileName, percentage, downloaded, state, speed)
 
 def setup_downloader_mocking():
-    downloader.update = custom_dl_update
-    downloader.MyAddon.update = staticmethod(custom_dl_update)
+    downloader.register_progress_listener(custom_dl_update)
     downloader.MyAddon._confirm_download = lambda filename, content, total: True
     downloader.MyAddon._handle_existing_file = lambda dest, content, resp, url, headers, total: "continue"
 
 # Initialize mocks on module load
 setup_downloader_mocking()
+
+def _is_episode_downloaded(show_title, year, season_num, episode_num):
+    try:
+        import os
+        import glob
+        from lib.ff import control
+        from lib.ff.settings import settings
+        from lib.ff.downloader import makeLegalFilename
+
+        tv_path = control.transPath(settings.getString("tv.download.path"))
+        if not tv_path or not os.path.exists(tv_path):
+            return False
+
+        transtvshowtitle = makeLegalFilename(show_title.strip())
+        show_dir = os.path.join(tv_path, f"{transtvshowtitle} ({year})" if year else transtvshowtitle)
+        season_dir = os.path.join(show_dir, f"Season {int(season_num)}")
+
+        dirs_to_check = [season_dir, show_dir]
+        ep_prefix = f"{transtvshowtitle}.S{int(season_num):02d}E{int(episode_num):02d}"
+
+        video_exts = {"mp4", "mkv", "avi", "ts", "mov", "webm"}
+        for sdir in dirs_to_check:
+            if not os.path.exists(sdir):
+                continue
+            for f in os.listdir(sdir):
+                if f.startswith(ep_prefix):
+                    parts = f.rsplit(".", 1)
+                    if len(parts) > 1 and parts[-1].lower() in video_exts:
+                        full_path = os.path.join(sdir, f)
+                        if os.path.isfile(full_path) and os.path.getsize(full_path) > 1024 * 1024:
+                            part_files = glob.glob(f"{full_path}*.part*") + glob.glob(f"{full_path}*.ytdl*")
+                            if not part_files and not os.path.exists(full_path + '.segments.json'):
+                                if os.path.exists(control.downloadsFile):
+                                    with downloader.database_connection(control.downloadsFile) as connection:
+                                        row = connection.execute('SELECT state FROM download_manager WHERE dest=?', (full_path,)).fetchone()
+                                    if row and row[0] != 'finished':
+                                        continue
+                                return True
+    except Exception as e:
+        fflog(f"[SEASON] Error checking existing download for S{season_num}E{episode_num}: {e}")
+    return False
 
 def _season_download_worker(episodes):
     import traceback
@@ -257,17 +317,43 @@ def _season_download_worker(episodes):
                 except:
                     vtag = None
 
+                show_item = getattr(ffitem, 'show_item', None) or getattr(ep, 'show_item', None)
+                year = None
+                if vtag and vtag.getYear():
+                    year = vtag.getYear()
+                elif show_item and getattr(show_item, 'year', None):
+                    year = show_item.year
+                elif getattr(ffitem, 'year', None):
+                    year = ffitem.year
+
                 if ffitem.ref.is_episode:
                     ep_num = getattr(ffitem, 'episode', 0)
                     se_num = getattr(ffitem, 'season', 0)
                     show_title = ""
                     if vtag:
                         show_title = vtag.getTvShowTitle() or vtag.getEnglishTvShowTitle()
+                    if not show_title and show_item:
+                        show_title = getattr(show_item, 'title', '')
                     if not show_title:
                         show_title = getattr(ffitem, 'title', 'Odcinek')
                     dname_base = f"{show_title}.S{se_num:02d}E{ep_num:02d}"
                 else:
                     dname_base = getattr(ffitem, 'title', 'Pobieranie')
+                    se_num = 0
+                    ep_num = 0
+                    show_title = dname_base
+
+                # Check if episode is already active in downloader
+                active_dls = dl_tracker.get_active_downloads()
+                if any(k.startswith(dname_base) for k in active_dls):
+                    fflog(f"[SEASON] Episode {dname_base} is already actively downloading, skipping.")
+                    continue
+
+                # Check if episode is already downloaded on disk
+                if ffitem.ref.is_episode and _is_episode_downloaded(show_title, year, se_num, ep_num):
+                    fflog(f"[SEASON] Episode {dname_base} already exists on disk, skipping.")
+                    dl_tracker.update(dname_base, percentage="100%", state="finished")
+                    continue
 
                 fake_name = f"{dname_base} (szukanie źródeł...)"
                 dl_tracker.update(fake_name, percentage="0%", state="starting")

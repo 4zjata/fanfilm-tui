@@ -161,11 +161,21 @@ def signal_upnext(current_item: FFItem, ref: MediaRef) -> None:
         next_ref = MediaRef('show', ref.ffid, next_season, next_episode)
         next_item = ffinfo.find_item(next_ref, progress=ffinfo.Progress.NO)
 
+        if next_item is not None and next_item.unaired:
+            # Episode exists in TMDB but hasn't aired yet — the next season (if any)
+            # certainly hasn't started airing either, so there's nothing to fall back to.
+            fflog(f'[UPNEXT] Next episode S{next_season:>02}E{next_episode:>02} not aired yet, skipping UpNext signal')
+            return
+
         if next_item is not None:
             next_episode_data = _extract_episode_dict(next_item, ffid=ref.ffid)
         else:
+            # Current season has no more episodes — check episode 1 of the next season.
             next_ref = MediaRef('show', ref.ffid, ref.season + 1, 1)
             next_item = ffinfo.find_item(next_ref, progress=ffinfo.Progress.NO)
+            if next_item is not None and next_item.unaired:
+                fflog(f'[UPNEXT] Next episode S{ref.season + 1:>02}E01 not aired yet, skipping UpNext signal')
+                return
             if next_item is not None:
                 next_episode_data = _extract_episode_dict(next_item, ffid=ref.ffid)
                 next_season = ref.season + 1

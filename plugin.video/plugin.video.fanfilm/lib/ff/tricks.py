@@ -21,7 +21,7 @@ from decimal import Decimal
 import json
 import math  # for DEFAULT_NAMES
 import itertools  # for DEFAULT_NAMES
-from typing import Any, Mapping, Sequence, Iterator, Iterable, TypeVar, Callable, NoReturn, NamedTuple, TYPE_CHECKING
+from typing import Any, Collection, Mapping, Sequence, Iterator, Iterable, TypeVar, Callable, NoReturn, NamedTuple, TYPE_CHECKING
 from types import ModuleType, TracebackType
 from typing_extensions import Concatenate, ParamSpec, TypeIs, cast, get_type_hints, Protocol, Generic, overload
 import attrs
@@ -998,6 +998,169 @@ class InvalidString(str):
     def valid(self) -> bool:
         """Is string valid."""
         return False
+
+
+def timeit(func: Callable[[], Any] | str) -> float:
+    """Time-it function with auto number of iterations."""
+    from timeit import timeit
+    t, N = 0.0, 1
+    for i in range(7):
+        N = 10 ** i
+        t = timeit(func, number=N)
+        if t > 0.1:
+            break
+    return t / N
+
+
+def process_rss() -> int:
+    """Return current process RSS in kiB, zero if the OS does not report it."""
+    from contextlib import suppress
+    with suppress(OSError):
+        with open('/proc/self/status') as f:
+            for line in f:
+                if line.startswith('VmRSS:'):
+                    return int(line.split()[1])
+    return 0
+
+
+def memory_stats() -> str:
+    """Return short memory usage summary: process RSS, GC-tracked objects and alive FFItems."""
+    import gc
+    from .item import FFItem
+    return f'rss={process_rss() / 1024:.1f}MiB, objects={len(gc.get_objects())}, ffitems={len(FFItem._ALL_ITEMS)}'
+
+
+def dump_ffitem_referrers(*, limit: int = 3, depth: int = 3, width: int = 8) -> int:
+    """Dump what keeps alive FFItems that should be already freed (for memory leak debugging)."""
+    import gc
+    from itertools import islice
+    from types import FrameType
+    from contextlib import suppress
+    from .item import FFItem
+
+    def owner_of(dct: dict) -> str:
+        """Name the object whose __dict__ is `dct`, looking in the registry too (gc may not see it)."""
+        for o in chain(gc.get_referrers(dct), items):
+            if getattr(o, '__dict__', None) is dct:
+                name = f'{type(o).__qualname__} {getattr(o, "ref", None) or getattr(o, "__name__", "")}'
+                return f'{name} (alive={id(o) in alive}, tracked={gc.is_tracked(o)})'
+        return '? (not in the FFItem registry)'
+
+    def describe(obj: Any, ref: Any) -> str:
+        """Short and safe description of a referrer (`ref` is the object it refers to)."""
+        typ = type(obj)
+        name = f'{typ.__module__}.{typ.__qualname__}'
+        if isinstance(obj, FrameType):
+            return f'{name} {obj.f_code.co_filename}:{obj.f_lineno} in {obj.f_code.co_name}()'
+        if isinstance(obj, dict):
+            if (keys := [k for k, v in obj.items() if v is ref]):
+                return f'{name}(len={len(obj)}) .{" .".join(str(k) for k in keys):.60} of {owner_of(obj)}'
+            return f'{name}(len={len(obj)}) keys={[k for k, _ in zip(obj, range(5))]!r:.120}'
+        if isinstance(obj, (list, tuple, set, frozenset)):
+            return f'{name}(len={len(obj)})'
+        with suppress(Exception):
+            return f'{name} {obj!r:.120}'
+        return name
+
+    gc.collect()
+    items = list(FFItem._ALL_ITEMS.values())
+    alive = {id(it) for it in items}
+    tracked = sum(gc.is_tracked(it) for it in items)
+    fflog(f'[LEAK] alive FFItems: {len(items)}, gc-tracked: {tracked}, gc.garbage: {len(gc.garbage)},'
+          f' has __del__: {hasattr(FFItem, "__del__")}, gc enabled: {gc.isenabled()}')
+    # can the GC see the item -> __dict__ -> item edge at all? if not, no cycle of items is ever collectable
+    import xbmcgui
+    HAVE_GC = 1 << 14  # Py_TPFLAGS_HAVE_GC
+    probe = FFItem('movie', 0)
+    probe.show_item = FFItem('movie', 0)
+    fflog(f'[LEAK] gc sees FFItem.__dict__: {any(o is probe for o in gc.get_referrers(probe.__dict__))},'
+          f' FFItem HAVE_GC: {bool(FFItem.__flags__ & HAVE_GC)},'
+          f' ListItem HAVE_GC: {bool(xbmcgui.ListItem.__flags__ & HAVE_GC)},'
+          f' dict HAVE_GC: {bool(dict.__flags__ & HAVE_GC)}')
+    del probe
+    here = currentframe()
+    for it in islice(items, limit):
+        fflog(f'[LEAK] --- {it.ref} {it.title!r:.60} gc_tracked={gc.is_tracked(it)}')
+        seen: set[int] = {id(it), id(items), id(here)}
+        level: list[Any] = [it]
+        seen.add(id(level))
+        for d in range(depth):
+            nxt: list[Any] = []
+            seen.add(id(nxt))
+            for obj in level:
+                for r in gc.get_referrers(obj):
+                    if id(r) in seen:
+                        continue
+                    seen.add(id(r))
+                    fflog(f'[LEAK] {"  " * d}<- {describe(r, obj)}')
+                    if len(nxt) < width:
+                        nxt.append(r)
+            level = nxt
+    return len(items)
+
+
+def dump_leftover_objects() -> int:
+    """Dump leftover objects in memory (for debugging)."""
+    import gc
+    import xbmc, xbmcaddon, xbmcgui
+    found = 0
+    from .item import FFItem
+    for o in gc.get_objects():
+        try:
+            if isinstance(o, FFItem):  # thousands of them, see dump_ffitem_referrers()
+                continue
+            if not hasattr(o, '_traceback') and not isinstance(o, (xbmcaddon.Addon, xbmcgui.ListItem, xbmc.Monitor)):
+                continue
+        except Exception:
+            continue
+        try:
+            aid = o.getAddonInfo('id')
+        except Exception:
+            aid = '?'
+        fflog(f'[LEFTOVER] {o.__class__.__name__} id={aid!r}: bt={getattr(o, "_traceback", "?")}')
+        found += 1
+        for r in gc.get_referrers(o):
+            fflog(f'    <- {type(r).__module__}.{type(r).__name__}: {getattr(r, "__name__", "") or "???"}')
+    return found
+
+
+def remove_modules(modules: Collection[str]) -> bool:
+    """Remove same modules to free kodi objects (Addons, ListItems, etc.) from memory."""
+    import sys
+    from contextlib import suppress
+    removed: bool = False
+    for mod in tuple(sys.modules):
+        if mod in modules or any(mod.startswith(f'{prefix}.') for prefix in modules):
+            fflog(f' [FF] removing module {mod} from sys.modules')
+            with suppress(Exception):
+                del sys.modules[mod]
+                removed = True
+    if removed:
+        import gc
+        gc.collect()
+    return removed
+
+
+#: Cache for mutable metaclasses.
+_mutable_metaclasses: dict[tuple[type, bool], type] = {}
+
+
+def make_mutable_metaclass(base: type, call_init: bool = True) -> type:
+    """
+    Return metaclass for subclassing SWIG (-builtin) Kodi class with writable class attributes.
+
+    SWIG metaclass (SwigPyObjectType) rejects assigning any class attribute except data descriptors.
+    Aliasing both __setattr__ and __delattr__ to type ones puts type_setattro directly into the slot.
+    If call_init is False, no __init__ is called, __new__ must call __init__ itself.
+    """
+    base_meta = type(base)
+    if (meta := _mutable_metaclasses.get((base_meta, call_init))) is None:
+        ns: dict[str, Any] = {'__setattr__': type.__setattr__, '__delattr__': type.__delattr__}
+        if not call_init:
+            ns['__call__'] = lambda cls, *args, **kwargs: cls.__new__(cls, *args, **kwargs)
+        bases = (base_meta,) if call_init else (make_mutable_metaclass(base),)
+        meta = _mutable_metaclasses[base_meta, call_init] = type(f'FFMutable{base_meta.__name__}', bases, ns)
+    return meta
 
 
 # --- DEBUG & TESTS ---

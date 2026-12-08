@@ -12,7 +12,10 @@ własne settings.xml/addon.xml) — wymagane przez resolveurl.
 from __future__ import annotations
 
 import atexit as _atexit
+import os
 import re
+import shutil
+import tempfile
 import threading
 from pathlib import Path
 from typing import ClassVar, Dict, List, Optional, TYPE_CHECKING
@@ -60,6 +63,9 @@ class Addon:
         return obj
 
     def __init__(self, id: Optional[str] = None) -> None:
+        if getattr(self, '_initialized', False):
+            return
+        self._initialized = True
         self._id: str = id or ''
         self._lang: str = fake_api.LOCALE
         self._settings: Optional[Settings] = None
@@ -77,6 +83,12 @@ class Addon:
             path = Path(__file__).parent.parent.parent.parent / self._id
             if path.exists():
                 return path
+            if self._id == 'script.module.resolveurl':
+                from importlib.resources import files
+                try:
+                    return Path(str(files('fanfilm_resolveurl')))
+                except ModuleNotFoundError:
+                    pass
             return fake_api.KODI_PATH / 'addons' / self._id
         return Path(__file__).parent.parent.parent
 
@@ -282,7 +294,12 @@ class Settings:
             return self.API_LANGUAGE
         if self._root is not None:
             try:
-                return _xpath(self._root, f'./setting[@id="{id}"]')[0].text or ''
+                value = _xpath(self._root, f'./setting[@id="{id}"]')[0].text
+                # Older native profiles wrote blank values for Kodi v1 defaults.
+                # An empty numeric/bool value cannot represent an explicit choice.
+                if value is None and self._types.get(id) in ('bool', 'boolean', 'number', 'integer', 'slider'):
+                    return self._defaults.get(id, '')
+                return value or ''
             except IndexError:
                 pass
         if id in self._defaults:
@@ -321,26 +338,38 @@ class Settings:
 
     def setString(self, id: str, value: str) -> None:
         value = str(value)
-        fake_api.SETTINGS[id] = value
-        if fake_api.SETTINGS_READONLY:
-            return
-        if self._tree is None or self._root is None:
-            from lib.ff.log_utils import warning
-            warning('Settings.set... without path - ignored')
-            return
-        try:
-            node = _xpath(self._root, f'./setting[@id="{id}"]')[0]
-        except IndexError:
-            node = _etree.SubElement(self._root, 'setting', id=id)
-        if node.text == value:
-            return
-        self._dirty = True
-        node.text = value
-        try:
-            del node.attrib['default']
-        except KeyError:
-            pass
-        self.save()
+        with _save_lock:
+            previous_override = fake_api.SETTINGS.get(id)
+            fake_api.SETTINGS[id] = value
+            if fake_api.SETTINGS_READONLY:
+                return
+            if self._tree is None or self._root is None:
+                return
+            node = next((n for n in self._root if n.get('id') == id), None)
+            created = node is None
+            if created:
+                node = _etree.SubElement(self._root, 'setting', id=id)
+            if node.text == value:
+                return
+            old_text, old_attributes, old_dirty = node.text, dict(node.attrib), self._dirty
+            self._dirty = True
+            node.text = value
+            node.attrib.pop('default', None)
+            try:
+                self.save()
+            except OSError:
+                if created:
+                    self._root.remove(node)
+                else:
+                    node.text = old_text
+                    node.attrib.clear()
+                    node.attrib.update(old_attributes)
+                self._dirty = old_dirty
+                if previous_override is None:
+                    fake_api.SETTINGS.pop(id, None)
+                else:
+                    fake_api.SETTINGS[id] = previous_override
+                raise
 
     def setBoolList(self, id: str, values: List[bool]) -> None:
         self.setStringList(id, ['true' if v else 'false' for v in values])
@@ -356,6 +385,13 @@ class Settings:
 
     # --- persystencja ---
 
+    @staticmethod
+    def _sync_file(file_obj) -> None:
+        try:
+            os.fsync(file_obj.fileno())
+        except (OSError, AttributeError):
+            pass
+
     def save(self) -> None:
         """Zapisz na dysk, jeśli są zmiany (natychmiastowa persystencja)."""
         if not self._dirty or fake_api.SETTINGS_READONLY:
@@ -363,11 +399,30 @@ class Settings:
         if self._tree is None or self._path is None:
             return
         with _save_lock:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            fd, temporary = tempfile.mkstemp(prefix='.settings-', dir=self._path.parent)
+            os.close(fd)
             try:
-                self._tree.write(str(self._path), pretty_print=True)
-            except TypeError:
-                self._tree.write(str(self._path))
-            self._dirty = False
+                try:
+                    self._tree.write(temporary, pretty_print=True)
+                except TypeError:
+                    self._tree.write(temporary)
+                with open(temporary, 'rb') as f:
+                    self._sync_file(f)
+                if self._path.exists():
+                    backup_fd, backup = tempfile.mkstemp(prefix='.settings-backup-', dir=self._path.parent)
+                    os.close(backup_fd)
+                    try:
+                        shutil.copyfile(self._path, backup)
+                        os.replace(backup, self._path.with_suffix('.xml.bak'))
+                    finally:
+                        if os.path.exists(backup):
+                            os.unlink(backup)
+                os.replace(temporary, self._path)
+                self._dirty = False
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)
 
     @staticmethod
     def _create(path: Path, *, source: Optional[Path] = None, source_addon_path: Optional[Path] = None) -> None:
@@ -386,19 +441,31 @@ class Settings:
         root: '_Element' = tree.getroot()
         out = _etree.Element('settings', version='2')
         for node in root.iterfind('.//setting'):
+            if 'id' not in node.attrib:
+                continue
+            default = node.find('./default')
+            default_value = default.text if default is not None else node.attrib.get('default', '')
             if fake_api.SETTINGS_READONLY:
-                if (default := node.find('./default')) is not None:
-                    fake_api.SETTINGS.setdefault(node.attrib['id'], default.text)
+                fake_api.SETTINGS.setdefault(node.attrib['id'], default_value or '')
             else:
-                if 'id' not in node.attrib:
-                    continue
                 sub = _etree.SubElement(out, 'setting', id=node.attrib['id'])
                 if (preset := fake_api.SETTINGS.get(node.attrib['id'])) is not None:
                     sub.text = preset
-                elif (default := node.find('./default')) is not None:
-                    sub.text = default.text
+                else:
+                    sub.text = default_value
         if not fake_api.SETTINGS_READONLY:
+            fd, temporary = tempfile.mkstemp(prefix='.settings-', dir=path.parent)
+            os.close(fd)
             try:
-                path.write_bytes(_etree.tostring(out, pretty_print=True))
-            except TypeError:
-                path.write_bytes(_etree.tostring(out))
+                try:
+                    data = _etree.tostring(out, pretty_print=True)
+                except TypeError:
+                    data = _etree.tostring(out)
+                with open(temporary, 'wb') as f:
+                    f.write(data)
+                    f.flush()
+                    Settings._sync_file(f)
+                os.replace(temporary, path)
+            finally:
+                if os.path.exists(temporary):
+                    os.unlink(temporary)

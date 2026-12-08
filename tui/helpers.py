@@ -72,10 +72,8 @@ class PosterRenderable:
         
     def _load(self):
         try:
-            import ssl
-            context = ssl._create_unverified_context()
             req = urllib.request.Request(self.url, headers={'User-Agent': 'Mozilla/5.0'})
-            with urllib.request.urlopen(req, context=context) as response:
+            with urllib.request.urlopen(req, timeout=15) as response:
                 img = Image.open(response).convert("RGB")
             self._load_from_image(img)
         except Exception:
@@ -183,7 +181,11 @@ def play_in_mpv(resolved_url, title="", start_time=0):
         if url.startswith("isa+"):
             url = url[4:]
         
-        cmd = ["mpv"]
+        from tui.external_tools import find_tool
+        mpv = find_tool("mpv")
+        if not mpv:
+            return None
+        cmd = [mpv]
         if start_time > 10:
             cmd.append(f"--start={int(start_time)}")
 

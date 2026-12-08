@@ -19,11 +19,12 @@ from typing import TYPE_CHECKING, Any, Dict, List, Optional, Set
 if TYPE_CHECKING:
     from lib.sources import SourceItem, SourceTitleAlias
 
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from lib.ff import cache, cleantitle, control, requests, source_utils
 from lib.ff.item import FFItem
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.settings import settings
+from lib.kolang import L
 from lib.ff.source_utils import convert_size, ShowData, show_data_asdict, ShowDataDict, CHROME_UA
 from const import const
 
@@ -51,6 +52,13 @@ TITLE_STOPWORDS: Set[str] = {
     'stream',
     'opis',
     'newsy',
+    # uploader filler that carries no title info (e.g. "Wiedźmin (2001) Cały film PL"
+    # would otherwise dilute _all_words_match coverage below min_coverage)
+    'caly',
+    'cala',
+    'cale',
+    'film',
+    'wersja',
 }
 TITLE_EXCLUDE_WORDS: Set[str] = {
     'cały sezon',
@@ -102,6 +110,9 @@ _TITLE_QUALIFIERS: frozenset = frozenset({
     'proper', 'repack', 'extended', 'unrated', 'remastered',
     'napisy', 'subbed', 'dubbing', 'pllek', 'plsub', 'pldub', 'multi',
 })
+
+# bhole* direct-file hosts sometimes hit a cert outage while the rest of CDA works fine
+_FLAKY_DIRECT_HOST_RE = re.compile(r'^bhole\d*\.cda\.pl$', re.I)
 
 
 # ─── source ──────────────────────────────────────────────────────────────────────
@@ -325,23 +336,22 @@ class source:  # noqa: N801
                 video = query.get('video')
                 if video:
                     adaptive = video.get('quality_adaptive')
+                    # Try the quality-specific direct file first so the requested quality is
+                    # actually honoured instead of always falling back to the adaptive stream.
+                    file_url = self._direct_quality_url(video, requested_quality)
+                    if file_url:
+                        headers = {'User-Agent': USER_AGENT}
+                        header_string = '&'.join(f"{k}={v}" for k, v in headers.items())
+                        if self.debug:
+                            fflog(f"using direct link for quality {requested_quality}: {file_url}|{header_string}")
+                        return f"{file_url}|{header_string}"
                     if not adaptive:
                         if self.debug:
-                            fflog(f'no adaptive stream for video_id: {video_id}, checking for direct link')
-                            fflog(f'video data: {query}')
-                        for variant in video.get('qualities', []):
-                            if variant.get('name') == requested_quality and (file_url := variant.get('file')):
-                                # Append User-Agent header to the URL for Kodi player
-                                headers = {'User-Agent': USER_AGENT}
-                                header_string = '&'.join(f"{k}={v}" for k, v in headers.items())
-                                if self.debug:
-                                    fflog(
-                                        f"found direct link for quality {requested_quality}: {file_url}|{header_string}")
-                                return f"{file_url}|{header_string}"
-                        if self.debug:
                             fflog(
-                                f'no adaptive stream and no direct link for video_id: {video_id}, quality: {requested_quality}')
+                                f'no direct link and no adaptive stream for video_id: {video_id}, quality: {requested_quality}')
                         raise ValueError(f'No playable stream found for video_id: {video_id}')
+                    if self.debug:
+                        fflog(f'direct link unavailable for {requested_quality}, using adaptive stream instead')
 
                 else:
                     fflog(f'no video data for video_id: {video_id}')
@@ -351,13 +361,16 @@ class source:  # noqa: N801
                 raise ValueError(f"Error fetching video info for {video_id}: {query.get('error')}")
         elif len(url_parts) > 1:  # Existing format: DRMFF|{cache_key}
             cache_key = url_parts[0]
-            if adaptive := literal_eval(cache.cache_value(cache_key, control.providercacheFile)):
-                if self.debug:
-                    fflog(f'DRM resolve: {adaptive=}')
-                pass
-            else:
+            cached = cache.cache_value(cache_key, control.providercacheFile)
+            try:
+                adaptive = literal_eval(cached) if cached else None
+            except (ValueError, SyntaxError):
+                adaptive = None
+            if not isinstance(adaptive, dict):
                 fflog(f'DRM failed: no {cache_key}')
                 raise ValueError(f'DRM failed: no {cache_key}')
+            if self.debug:
+                fflog(f'DRM resolve: {adaptive=}')
         else:
             fflog(f'unexpected DRMFF URL format: {url}')
             raise ValueError(f'Unexpected DRMFF URL format: {url}')
@@ -386,18 +399,24 @@ class source:  # noqa: N801
             lic_url = f'{service_client.url}drm={lic_url}'
         else:
             if self.debug:
-                fflog('no license URL found')
+                fflog('no license URL found - unencrypted DASH, skipping Widevine')
 
         adaptive_data = {
             'protocol': PROTOCOL,
-            'licence_type': DRM,
-            'mimetype': 'application/xml+dash',
+            # Most CDA content has no widevine_license at all (plain DASH). Advertising
+            # Widevine with an empty licence_url makes ISA try to start a DRM session
+            # that can't succeed, so only claim it when we actually have a licence.
+            'licence_type': DRM if lic_url else '',
+            'mimetype': 'application/dash+xml',
             'manifest': manifest_url,
-            'licence_url': lic_url,
+            'licence_url': lic_url or '',
             'licence_header': urlencode(drm_header) if lic_url else '',
             'post_data': 'R{SSM}' if lic_url else '',
             'response_data': '',
-            'stream_headers': drm_header,
+            # X-Dt-Custom-Data/Content-Type are only meaningful for the licence request;
+            # sending them on every segment fetch is pointless and, with no lic_url,
+            # X-Dt-Custom-Data would be a literal 'None' string.
+            'stream_headers': {'User-Agent': USER_AGENT} if not lic_url else drm_header,
         }
 
         link = f'DRMFF|{repr(adaptive_data)}'
@@ -435,6 +454,7 @@ class source:  # noqa: N801
                 return True
             else:
                 fflog(f'login: failed — {user}')
+                control.groupedInfoDialog('cda_login_failed', L(32849, 'Login failed'), heading='CDA', icon='ERROR')
                 return False
         except Exception as e:
             fflog_exc()
@@ -451,6 +471,34 @@ class source:  # noqa: N801
             .replace('+', '-')
             .replace('=', '')
         )
+
+    def _direct_quality_url(self, video: Dict[str, Any], requested_quality: str) -> Optional[str]:
+        """Return the direct file URL for requested_quality, or None if missing/unreachable."""
+        file_url = next(
+            (v.get('file') for v in video.get('qualities', []) if v.get('name') == requested_quality),
+            None,
+        )
+        if not file_url:
+            return None
+        host = urlsplit(file_url).hostname or ''
+        # probe only when there is a DASH stream to fall back to - otherwise the direct link is the only chance
+        has_adaptive = bool((video.get('quality_adaptive') or {}).get('manifest'))
+        if _FLAKY_DIRECT_HOST_RE.fullmatch(host) and has_adaptive and not self._probe_direct_host(file_url):
+            return None
+        return file_url
+
+    def _probe_direct_host(self, file_url: str) -> bool:
+        try:
+            resp = self.session.get(
+                file_url, headers={'User-Agent': USER_AGENT, 'Range': 'bytes=0-0'},
+                timeout=(2.5, 4.0), stream=True, cache=False,
+            )
+            resp.close()
+            return resp.status_code in (200, 206)
+        except Exception:
+            if self.debug:
+                fflog_exc()
+            return False
 
     def _normalize_title(self, txt: str) -> str:
         """Lowercase, remove stopwords and bracketed year."""

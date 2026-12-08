@@ -83,6 +83,8 @@ fragment TitleOffer on Offer {
   elementCount
   availableTo
   deeplinkRoku: deeplinkURL(platform: ROKU_OS)
+  audioLanguages
+  subtitleLanguages
   __typename
 }
 """)

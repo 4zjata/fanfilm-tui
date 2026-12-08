@@ -11,10 +11,10 @@ from __future__ import annotations
 from typing import Dict, List, Optional, Tuple, TYPE_CHECKING, ClassVar
 import re
 from lib.ff.resolve_utils import build_drmff
-from lib.ff import requests
+from lib.ff import requests, cleantitle
 from lib.ff.client import replaceHTMLCodes
 from lib.ff.source_utils import DEFAULT_UA, year_matches
-from lib.ff.log_utils import fflog_exc
+from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.item import FFItem
 
 if TYPE_CHECKING:
@@ -69,8 +69,7 @@ class source:
                 return sources
 
             # Normalize title for search
-            search_title = search_title.lower().replace('\xa0', ' ')
-            search_title = re.sub(r'[.,!?;:\']', '', search_title)
+            search_title = cleantitle.normalize(cleantitle.getsearch(search_title.replace('\xa0', ' ')))
 
             # Regex for two HTML structures:
             # 1. <a href="..."><em>Title</em></a>
@@ -81,20 +80,26 @@ class source:
             matches = re.findall(pattern1, req.text, re.DOTALL | re.IGNORECASE)
             matches += re.findall(pattern2, req.text, re.DOTALL | re.IGNORECASE)
 
+            seen_links = set()
             for link_url, movie_title, description in matches:
                 if not link_url.startswith('http'):
                     continue
+
+                # pattern1 and pattern2 both catch some of the same <em><a> entries
+                if link_url in seen_links:
+                    continue
+                seen_links.add(link_url)
 
                 # Clean title from HTML entities
                 movie_title = replaceHTMLCodes(movie_title.strip())
                 if not movie_title:
                     continue
 
-                # Normalize and match
-                title_norm = movie_title.lower().replace('\xa0', ' ')
-                title_norm = re.sub(r'[.,!?;:\']', '', title_norm)
+                # Normalize and match - exact equality, not containment: a plain
+                # substring check would match e.g. "Szpieg" against "Szpieg w maszce"
+                title_norm = cleantitle.normalize(cleantitle.getsearch(movie_title.replace('\xa0', ' ')))
 
-                if search_title not in title_norm and title_norm not in search_title:
+                if title_norm != search_title:
                     continue
 
                 year_match = re.search(r'\((\d{4})\)', description)
@@ -192,7 +197,7 @@ class source:
         # Resolve links from repozytorium.fn.org.pl
         if 'repozytorium.fn.org.pl' in url:
             try:
-                response = requests.get(url, headers=self.headers, timeout=30)
+                response = self.session.get(url, headers=self.headers, timeout=30)
                 if response.status_code != 200:
                     return None
 
@@ -229,7 +234,7 @@ class source:
                     'keyword': slug.replace('-', ' ')
                 }
 
-                response = requests.get(api_url, headers=headers, params=params)
+                response = self.session.get(api_url, headers=headers, params=params)
                 if response.status_code != 200:
                     return None
 
@@ -250,7 +255,7 @@ class source:
                     'tenant': tenant
                 }
 
-                playlist_response = requests.get(play_url, headers=headers, params=playlist_params)
+                playlist_response = self.session.get(play_url, headers=headers, params=playlist_params)
                 if playlist_response.status_code != 200:
                     return None
 

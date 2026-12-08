@@ -88,7 +88,7 @@ resolve_source(item):
      elif item.debrid: part = debrid.resolver(part, d)      # premium debrid
      elif not item.direct:
          hmf = resolveurl.HostedMediaFile(part)
-         if hmf.valid_url(): part = hmf.resolve()           # ~100 resolverów hostingów (lib/3rd)
+         if hmf.valid_url(): part = hmf.resolve()           # ResolveURL: 225 resolverów (lib/3rd)
   # m3u8 → ping żywotności (client.request(output="geturl", timeout=20)) gdy brak nagłówków
   return url  # albo None przy DeadLink/wyjątku
 ```
@@ -139,10 +139,10 @@ Harness (`scripts/provider_health.py`) ustawia je i **przywraca** w `finally` (n
 
 ## 9. Shared resolvery i embed-extractory
 
-- `lib/ff/resolve_utils.py` — **skonsolidowane** resolvery: megacloud/vidcloud, cloudnestra/vsembed
-  (z rotacją proxy), swish/lookmovie, `build_isa_url` (ISA/HLS), `build_drmff` (DASH+Widevine).
-  > Uwaga: upstream trzyma je w `lib/resolvers/cloudnestra.py`/`swish.py` — u nas są tu. Przy syncu
-  > providera popraw import `from lib.resolvers.X import ...` → `from lib.ff.resolve_utils import ...`.
+- `lib/resolvers/` — aktualne współdzielone resolvery upstream, m.in. Cloudnestra, Swish i Mint.
+- `lib/ff/resolve_utils.py` — helpery forka: megacloud/vidcloud, cloudnestra/vsembed
+  (z rotacją proxy), `build_isa_url` (ISA/HLS), `build_drmff` (DASH+Widevine).
+  Stare wejścia Swish delegują do `lib/resolvers/swish.py`; importy `lib.resolvers.*` działają natywnie.
 - `lib/ff/scrape_sources.py` — legacy embed-extractory (część oznaczona jako martwe/„Blocked");
   bramki `scrape_*` na górze (historycznie z ustawień).
 - `lib/ff/source_utils.py` — helpery scraperów: `get_quality`, `append_headers`, `FF_UA`/`DEFAULT_UA`,

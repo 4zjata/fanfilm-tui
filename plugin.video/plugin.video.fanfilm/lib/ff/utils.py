@@ -21,13 +21,26 @@ import json
 import re
 import unicodedata
 from itertools import tee
-from typing import Dict, Generator, Iterable, Optional, Set, TypeVar
+from typing import Any, Dict, Generator, Iterable, Optional, Set, TypeVar
 from difflib import SequenceMatcher
 import re
 import base64
+from ast import literal_eval as _ast_literal_eval
+from threading import Lock
 
 #: Just a type.
 T = TypeVar('T')
+
+#: CPython 3.11 < 3.11.5 (e.g. Kodi 21 on Android) has a thread-unsafe AST parser (gh-106905):
+#: concurrent compile()/literal_eval() raise SystemError "AST constructor recursion depth mismatch".
+#: One process-wide lock, because the race is between ANY two parses running at once.
+_literal_eval_lock = Lock()
+
+
+def literal_eval(text: Any) -> Any:
+    """Thread-safe ast.literal_eval() - provider threads read cached data concurrently."""
+    with _literal_eval_lock:
+        return _ast_literal_eval(text)
 
 
 # robson (Tue, 20 Dec 2022), MIT

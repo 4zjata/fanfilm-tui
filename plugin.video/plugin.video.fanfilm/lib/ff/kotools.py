@@ -12,6 +12,7 @@ from types import TracebackType
 from typing import Optional, Union, Mapping, Type, TypeVar, Callable, ClassVar, Generic, TYPE_CHECKING
 from typing_extensions import TypedDict, Unpack, NotRequired, Self, Literal, Protocol, TypeAlias
 from attrs import define, field, Attribute
+from .tricks import make_mutable_metaclass
 from .threads import WeakThread, xsleep
 from .threads import xsleep_until_exit  # noqa: F401
 from .log_utils import fflog, fflog_exc
@@ -98,7 +99,7 @@ class XTimer:
     expired: bool = field(default=False, init=False, repr=False, eq=False)
 
 
-class KodiMonitor(XmbcMonitor):
+class KodiMonitor(XmbcMonitor, metaclass=make_mutable_metaclass(XmbcMonitor)):
     """Kodi monitor for safe sleep and exit."""
 
     #: Global Kodi monitor instance.
@@ -120,7 +121,7 @@ class KodiMonitor(XmbcMonitor):
         self._lock = Lock()  # Lock for thread safety, if needed
 
     @classmethod
-    def instance(cls, *, start: bool = True) -> KodiMonitor:
+    def instance(cls: type[KodiMonitor], *, start: bool = True) -> KodiMonitor:
         """Create new Kodi monitor instance."""
         def new(caller: str):
             iid = exec_id()
@@ -141,7 +142,7 @@ class KodiMonitor(XmbcMonitor):
 
         with KodiMonitor._instance_lock:
             if cls._instance is None:
-                created = Queue()
+                created: Queue[KodiMonitor] = Queue()
                 th = WeakThread(target=new, name='KodiMonitor.monitor', kwargs={'caller': exec_id()})
                 th.start()
                 cls._instance = created.get()

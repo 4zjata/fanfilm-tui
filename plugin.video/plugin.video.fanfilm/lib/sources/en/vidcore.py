@@ -26,7 +26,7 @@ from typing import ClassVar, Dict, List, Optional, TYPE_CHECKING
 from urllib.parse import urlencode, parse_qs, urljoin
 
 from lib.ff import requests
-from lib.ff.source_utils import append_headers, probe_m3u8_quality
+from lib.ff.source_utils import append_headers, probe_m3u8_quality, enc_dec_result
 from lib.ff.resolve_utils import build_isa_url
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.service.client import service_client
@@ -37,7 +37,6 @@ if TYPE_CHECKING:
 
 
 _BASE = 'https://vidcore.net'
-_ENC_DEC = 'https://enc-dec.app/api'
 _UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
        '(KHTML, like Gecko) Chrome/137.0.0.0 Safari/537.36')
 _PAGE_HEADERS = {'User-Agent': _UA}
@@ -199,34 +198,12 @@ class source:
         return match.group(1) if match else None
 
     def _enc_vidcore(self, en_token: str) -> Optional[dict]:
-        resp = self.session.get(
-            f'{_ENC_DEC}/enc-vidcore',
-            params={'text': en_token},
-            timeout=12,
-        )
-        if not resp.ok:
-            fflog(f'enc-vidcore failed: {resp.status_code}')
-            return None
-        data = resp.json()
-        if data.get('status') != 200:
-            fflog(f'enc-vidcore error: {data.get("error")}')
-            return None
-        return data['result']
+        return enc_dec_result('enc-vidcore', params={'text': en_token}, timeout=12)
 
     def _fetch_servers(self, enc_info: dict) -> List[dict]:
         headers = {**_API_HEADERS, 'X-CSRF-Token': enc_info['token']}
         servers_enc = self.session.post(enc_info['servers'], headers=headers, timeout=12).text
-        dec = self.session.post(
-            f'{_ENC_DEC}/dec-vidcore',
-            json={'text': servers_enc},
-            timeout=10,
-        )
-        if not dec.ok:
-            return []
-        data = dec.json()
-        if data.get('status') != 200:
-            return []
-        return data.get('result') or []
+        return enc_dec_result('dec-vidcore', json_body={'text': servers_enc}) or []
 
     def _fetch_stream(self, server: dict, stream_base: str, token: str,
                       out: List[SourceItem], lock: threading.Lock) -> None:
@@ -234,17 +211,7 @@ class source:
             headers = {**_API_HEADERS, 'X-CSRF-Token': token}
             stream_url = f"{stream_base}/{server['data']}"
             stream_enc = self.session.post(stream_url, headers=headers, timeout=12).text
-            dec = self.session.post(
-                f'{_ENC_DEC}/dec-vidcore',
-                json={'text': stream_enc},
-                timeout=10,
-            )
-            if not dec.ok:
-                return
-            result = dec.json()
-            if result.get('status') != 200:
-                return
-            stream_data = result.get('result')
+            stream_data = enc_dec_result('dec-vidcore', json_body={'text': stream_enc})
             if not isinstance(stream_data, dict):
                 return
             m3u8_url = stream_data.get('url', '')

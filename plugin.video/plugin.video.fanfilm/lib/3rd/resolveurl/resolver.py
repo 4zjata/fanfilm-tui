@@ -181,7 +181,7 @@ class ResolveUrl(object):
     @classmethod
     def _is_enabled(cls):
         # default behaviour is enabled is True if resolver is enabled, or has login set to "true", or doesn't have the setting
-        return cls.get_setting('enabled') == 'true' and cls.get_setting('login') in ['', 'true']
+        return cls.get_setting('enabled') in ['', 'true', '1'] and cls.get_setting('login') in ['', 'true', '1']
 
     def _get_host(self, host):
         if '.' not in host:

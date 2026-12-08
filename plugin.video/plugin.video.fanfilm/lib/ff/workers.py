@@ -53,9 +53,13 @@ class Thread(threading.Thread):
     # Ustawienie semafora, który ogranicza liczbę równoczesnych wątków do dostępnej liczby rdzeni
     thread_limiter = threading.Semaphore(available_threads)
 
-    def __init__(self, target, args: Iterable[Any] = (), kwargs: Mapping[str, Any] | None = None, *, name: str | None = None):
-        super().__init__(target=target, args=args or (), kwargs=kwargs if kwargs else {}, name=name)
-        self.daemon = True
+    def __init__(self, target, args: Iterable[Any] = (), kwargs: Mapping[str, Any] | None = None, *,
+                 name: str | None = None, daemon: bool = True):
+        # daemon=True by default: stop() is only cooperative (checked between requests, not
+        # during a blocking one), so a thread stuck in a request with no timeout must never
+        # keep the whole script alive - otherwise Kodi has to force-kill the process after its
+        # 5s grace period, which freezes the UI. Overridable for callers that need to join().
+        super().__init__(target=target, args=args or (), kwargs=kwargs if kwargs else {}, name=name, daemon=daemon)
         self.stop_event = threading.Event()
         self.threads.add(self)
 

@@ -2,25 +2,25 @@
 from __future__ import annotations
 from urllib.parse import urljoin
 from time import monotonic
-# from dataclasses import dataclass
 from datetime import datetime, timedelta, date as dt_date
 from contextlib import contextmanager
 from concurrent.futures import ThreadPoolExecutor
-from itertools import chain, zip_longest
+from itertools import chain
 from threading import Lock, RLock
-from typing import Optional, Union, Any, Tuple, List, Dict, Sequence, Mapping, Iterable, Iterator, Callable, TypeVar
+from typing import Any, Sequence, Mapping, Iterable, Iterator, Callable, TypeVar
 from typing import ClassVar, NamedTuple, TYPE_CHECKING
 from typing_extensions import Literal, TypeAlias, get_args as get_typing_args, TypedDict, Unpack, NotRequired, cast
 from attrs import define, frozen, field, fields
 from wrapt.wrappers import ObjectProxy
 import requests
+from requests.exceptions import JSONDecodeError
 
 from . import ALL_PAGES
 from ..ff.kotools import xsleep
 from ..ff.tricks import dict_diff_new, join_items
 from ..ff.log_utils import fflog, log
 from ..ff.item import FFItem
-from ..ff.calendar import fromisoformat
+from ..ff.calendar import fromisoformat, utc_timestamp
 from ..ff.control import max_thread_workers
 from ..ff.types import JsonData, JsonResult, KwArgs
 from ..defs import MediaType, MainMediaType, MainMediaTypeList, MediaRef, VideoIds, ItemList, RefType, FFRef, MediaProgress, MediaProgressItem
@@ -28,6 +28,7 @@ from ..defs import IdsDict as Ids
 from const import const
 
 if TYPE_CHECKING:
+    from typing import Generator
     from request.structures import CaseInsensitiveDict
 
 
@@ -63,7 +64,7 @@ UserRatingType: TypeAlias = Literal['all', 'movies', 'shows', 'seasons', 'episod
 #: Like type. "" means all types.
 LikeType: TypeAlias = Literal['list', 'comment', '']
 #: Extended response info.
-ExtendedInfo: TypeAlias = Literal['full', 'metadata', 'noseasons', 'episodes', 'comments', 'guest_stars', 'vip', '']
+ExtendedInfo: TypeAlias = Literal['full', 'progress', 'metadata', 'noseasons', 'episodes', 'comments', 'guest_stars', 'vip', '']
 #: Sort by, returned by trakt as 'X-sort-by' (user) and 'X-Applied-Sort-By' (response).
 SortBy: TypeAlias = Literal['rank', 'added', 'title', 'released', 'runtime', 'popularity', 'percentage', 'votes',
                             'my_rating', 'random', 'watched', 'collected']
@@ -101,20 +102,20 @@ class TraktFilters(TypedDict):
 class TraktExcepiton(Exception):
     """All exception from trakt.tv."""
     def __init__(self, *args,
-                 code: Optional[int] = None,
-                 text: Optional[str] = None,
-                 url: Optional[str] = None,
+                 code: int | None = None,
+                 text: str | None = None,
+                 url: str | None = None,
                  ) -> None:
         super().__init__(*args)
         #: HTTP status code.
-        self.code: Optional[int] = code
+        self.code: int | None = code
         #: HTTP response text.
-        self.text: Optional[str] = text
+        self.text: str | None = text
         #: URL.
-        self.url: Optional[str] = url
+        self.url: str | None = url
 
     @classmethod
-    def from_response(cls, response: requests.Response, msg: Optional[str] = None) -> 'TraktExcepiton':
+    def from_response(cls, response: requests.Response, msg: str | None = None) -> 'TraktExcepiton':
         args = () if msg is None else (msg,)
         return cls(*args, code=response.status_code, text=response.text, url=response.request.url)
 
@@ -123,7 +124,8 @@ class TraktAuthError(TraktExcepiton):
     """Authentication exception."""
 
 
-class TraktCredentials(NamedTuple):
+@frozen(kw_only=True)
+class TraktCredentials:
     """Trakt.tv credentials."""
 
     #: Client ID
@@ -131,13 +133,16 @@ class TraktCredentials(NamedTuple):
     #: Client Secret
     secret: str
     #: Access token: settings.getString("trakt.token").
-    access_token: Optional[str] = None
-    #: Refresh token: settings.getString("trakt.refresh").
-    refresh_token: Optional[str] = None
+    access_token: str | None = None
+    #: Refresh token: json.loads(settings.getString("trakt.internal"))["refresh_token"].
+    refresh_token: str | None = None
+    #: Access token expire timestamp: json.loads(settings.getString("trakt.internal"))["expires_at"].
+    expires_at: int = field(default=0, converter=int)
 
     def __bool__(self) -> bool:
-        """Return True if creadentials are defined (trakt.tv can be used)."""
-        return bool(self.refresh_token)
+        """Return True if credentials are defined (trakt.tv can be used)."""
+        return bool(self.access_token)
+        # return bool(self.refresh_token)
 
 
 class TraktIds(TypedDict):
@@ -165,9 +170,9 @@ class TraktUserProfile:
     #: True if it's VIP profile.
     vip: bool = False
     #: Avatar URL.
-    avatar: Optional[str] = None
+    avatar: str | None = None
     #: Location country code (ex. "PL").
-    location: Optional[str] = None
+    location: str | None = None
 
     # rest: joined_at, about, gender, age
 
@@ -183,7 +188,7 @@ class Pages:
     response_sort: SortType = field(default='', kw_only=True)
 
     @classmethod
-    def from_headers(cls, headers: Union[Dict[str, str], 'CaseInsensitiveDict[str]'], page: int = 0) -> 'Pages':
+    def from_headers(cls, headers: dict[str, str] | CaseInsensitiveDict[str], page: int = 0) -> 'Pages':
         page = int(headers.get('X-Pagination-Page', page))
         page_size = int(headers.get('X-Pagination-Limit', 0))
         page_count = int(headers.get('X-Pagination-Page-Count', 0))
@@ -213,7 +218,7 @@ class MultiShowId(NamedTuple):
     #: TVshow ID for show/season/episode.
     vid: VideoIds
     #: TVshow title.
-    title: Optional[str] = None
+    title: str | None = None
 
 
 class MultiId(NamedTuple):
@@ -247,34 +252,34 @@ class Activities(NamedTuple):
     db_changed: bool = False
 
     @property
-    def playback(self) -> Optional[datetime]:
+    def playback(self) -> datetime | None:
         movies = (self.changed or {}).get('movies', {})
         episodes = (self.changed or {}).get('episodes', {})
         return min((fromisoformat(d) for cntr in (movies, episodes) if (d := cntr.get('paused_at'))), default=None)
 
     @property
-    def playback_movies(self) -> Optional[datetime]:
+    def playback_movies(self) -> datetime | None:
         movies = (self.changed or {}).get('movies', {})
         return fromisoformat(d) if (d := movies.get('paused_at')) else None
 
     @property
-    def playback_shows(self) -> Optional[datetime]:
+    def playback_shows(self) -> datetime | None:
         episodes = (self.changed or {}).get('episodes', {})
         return fromisoformat(d) if (d := episodes.get('paused_at')) else None
 
     @property
-    def watched_movies(self) -> Optional[datetime]:
+    def watched_movies(self) -> datetime | None:
         movies = (self.changed or {}).get('movies', {})
         return fromisoformat(d) if (d := movies.get('watched_at')) else None
 
     @property
-    def watched_shows(self) -> Optional[datetime]:
+    def watched_shows(self) -> datetime | None:
         # shows = (self.changed or {}).get('shows', {})
         episodes = (self.changed or {}).get('episodes', {})
         return fromisoformat(d) if (d := episodes.get('watched_at')) else None
 
     @property
-    def last(self) -> Optional[datetime]:
+    def last(self) -> datetime | None:
         """Last activity from supported ones."""
         return min((act for act in (self.playback, self.playback_movies, self.playback_shows, self.watched_movies, self.watched_shows) if act),
                    default=None)
@@ -348,13 +353,13 @@ class TraktApi:
     _DEBUG_STATS: ClassVar[TraktApiStats] = TraktApiStats()
     _FAKE: ClassVar[bool] = False
 
-    def __init__(self) -> None:
+    def __init__(self, *, auto_auth: bool = True) -> None:
         #: Trakt API url.
         self.base: str = 'https://api.trakt.tv'
         #: Connection session.
         self.sess: requests.Session = requests.Session()
         #: API token.
-        self.token: str = None
+        self.token: str | None = None
         #: Connection timeout.
         self.timeout: float = const.trakt.connection.timeout
         #: Number of tries.
@@ -369,9 +374,11 @@ class TraktApi:
         self.auth_lock = RLock()
         #: Locker
         self.sync_lock = Lock()
+        #: Auto auth (dialog) if not logged.
+        self.auto_auth = auto_auth
 
     @contextmanager
-    def depagination(self, *, scan_limit: int = const.trakt.scan.page.limit) -> Iterator['DePagination']:
+    def depagination(self, *, scan_limit: int = const.trakt.scan.page.limit) -> Generator[DePagination]:
         """Return single page. Handle Takt pages, read all pages at once and return it as one big page."""
         yield DePagination(self, scan_limit=scan_limit)
 
@@ -387,7 +394,7 @@ class TraktApi:
                 errors: str = 'ignore',
                 login_required: bool = False,
                 credentials: TraktCredentials | None = None,
-                ) -> Optional[requests.Response]:
+                ) -> requests.Response | None:
         """Send request to trakt.tv and return JSON."""
         if self._FAKE:
             return None
@@ -414,6 +421,10 @@ class TraktApi:
         if extended:
             if params.get('extended') is None:
                 params['extended'] = extended
+        # if token expired / close to expire / has no known expiry, try to refresh it before request
+        if login_required and cred and (not cred.expires_at or cred.expires_at - utc_timestamp() < const.trakt.connection.close_to_token_expire):
+            if self.refresh():
+                cred = self.credentials()  # use fresh token on the first attempt (avoid stale-cred 401)
         # For status codes see: https://trakt.docs.apiary.io/#introduction/status-codes
         status_code: int = 0
         resp = None
@@ -449,7 +460,8 @@ class TraktApi:
                 # Handle other codes like 401 here (Token Refresh Logic)
                 if login_required:
                     fflog(f'[TRAKT] Unauthorized {status_code} - try refresh or auth')
-                    self.refresh()
+                    if not self.refresh():
+                        break  # no new token, repeating the request makes no sense
             elif login_required and status_code == 403:  # Forbidden - invalid API key or unapproved app
                 return None
                 # if const.trakt.auth.auto and cred:
@@ -459,7 +471,8 @@ class TraktApi:
             elif status_code in (0, 429):  # Connection Error | Rate Limit Exceeded
                 # See: https://trakt.docs.apiary.io/#introduction/rate-limiting
                 fflog(f'[TRAKT] Rate limit exceeded {status_code}')
-                try_delay = self.try_delay
+                after = int(resp_headers.get('Retry-After') or self.try_delay)
+                try_delay = max(self.try_delay, min(after, 5))
                 # TODO, handle response headers
                 # X-Ratelimit: {"name":"UNAUTHED_API_GET_LIMIT","period":300,"limit":1000,"remaining":0,
                 #               "until":"2020-10-10T00:24:00Z"}
@@ -491,46 +504,68 @@ class TraktApi:
             fflog(f'[TRAKT] Error {resp.status_code}\n{resp.text}')
             return None
 
-    def get(self, url: str, **kwargs: Unpack[TraktRequestKwargs]) -> Optional[JsonResult]:
+    def get(self, url: str, *, empty: JsonResult | None = None, **kwargs: Unpack[TraktRequestKwargs]) -> JsonResult | None:
         """Send GET request to trakt.tv and return JSON."""
-        resp: Optional[requests.Response] = self.request('GET', url, data=None, **kwargs)
+        resp: requests.Response | None = self.request('GET', url, data=None, **kwargs)
         if resp is None:
             return None
-        return resp.json()
+        try:
+            return resp.json()
+        except JSONDecodeError:
+            if not resp.content:
+                return empty
+            fflog.warning(f'GET {url} response is not a JSON: {resp.text[:100]}')
+            return None
 
-    def post(self, url: str, data: JsonData, **kwargs: Unpack[TraktRequestKwargs]) -> Optional[JsonData]:
+    def post(self, url: str, data: JsonData, *, empty: JsonData | None = None, **kwargs: Unpack[TraktRequestKwargs]) -> JsonData | None:
         """Send POST request to trakt.tv and return JSON."""
-        resp: Optional[requests.Response] = self.request('POST', url, data=data, **kwargs)
+        resp: requests.Response | None = self.request('POST', url, data=data, **kwargs)
         if resp is None:
             return None
-        return resp.json()
+        try:
+            return resp.json()
+        except JSONDecodeError:
+            if not resp.content:
+                return empty
+            fflog.warning(f'POST {url} response is not a JSON: {resp.text[:100]}')
+            return None
 
-    def put(self, url: str, data: JsonData, **kwargs: Unpack[TraktRequestKwargs]) -> Optional[JsonData]:
+    def put(self, url: str, data: JsonData, *, empty: JsonData | None = None, **kwargs: Unpack[TraktRequestKwargs]) -> JsonData | None:
         """Send PUT request to trakt.tv and return JSON."""
-        resp: Optional[requests.Response] = self.request('PUT', url, data=data, **kwargs)
+        resp: requests.Response | None = self.request('PUT', url, data=data, **kwargs)
         if resp is None:
             return None
-        return resp.json()
+        try:
+            return resp.json()
+        except JSONDecodeError:
+            if not resp.content:
+                return empty
+            fflog.warning(f'PUT {url} response is not a JSON: {resp.text[:100]}')
+            return None
 
     def delete(self, url: str, **kwargs: Unpack[TraktRequestKwargs]) -> bool:
         """Send DELETE request to trakt.tv and return True if deleted."""
-        resp: Optional[requests.Response] = self.request('DELETE', url, data=None, **kwargs)
+        resp: requests.Response | None = self.request('DELETE', url, data=None, **kwargs)
         return resp.status_code == 204 if resp else False
 
-    def get_with_pages(self, url: str, **kwargs: Unpack[TraktRequestKwargs]) -> Tuple[Optional[JsonResult], Pages]:
+    def get_with_pages(self, url: str, **kwargs: Unpack[TraktRequestKwargs]) -> tuple[JsonResult | None, Pages]:
         """Send GET request to trakt.tv and return JSON and pages."""
         if kwargs.get('page') == ALL_PAGES:
             with self.depagination() as trakt:
-                resp: Optional[requests.Response] = trakt.request('GET', url, data=None, **kwargs)
+                resp: requests.Response | None = trakt.request('GET', url, data=None, **kwargs)
         else:
-            resp: Optional[requests.Response] = self.request('GET', url, data=None, **kwargs)
+            resp: requests.Response | None = self.request('GET', url, data=None, **kwargs)
         if resp is None:
             return None, Pages.empty()
         return resp.json(), Pages.from_headers(resp.headers)
 
     def auth(self) -> bool:
-        """Device authentication."""
-        # see: https://trakt.docs.apiary.io/#reference/authentication-devices/exchange-code-for-access_token
+        """Device authentication. See: https://trakt.docs.apiary.io/#reference/authentication-devices/exchange-code-for-access_token"""
+
+        if not self.auto_auth:
+            fflog('[TRAKT] Should authenticate but auto_auth is disabled')
+            return False
+
         fflog('[TRAKT] Going to authentication')
         cred = self.credentials()
         resp = self.sess.post(urljoin(self.base, '/oauth/device/code'), json={'client_id': cred.client},
@@ -553,7 +588,7 @@ class TraktApi:
         dialog = self.dialog_create(user_code=device_code_data['user_code'],
                                     verification_url=device_code_data['verification_url'])
         # Continue as long as not expire or user authorized or user canceled.
-        access: Optional[JsonData] = None
+        access: JsonData | None = None
         try:
             while True:
                 #: Current timestamp.
@@ -581,45 +616,67 @@ class TraktApi:
         return bool(access)
 
     def refresh(self) -> bool:
-        """Exchange refresh_token for access_token."""
-        cred = self.credentials()
-        if not cred.refresh_token:
-            if const.trakt.auth.auto:
-                return self.auth()
-            return False
-        fflog('[TRAKT] Refresh token')
-        headers = {
-            # "Content-Type": "application/json",
-            'trakt-api-key': cred.client,
-            'trakt-api-version': '2',
-            # 'Authorization': f'bearer {cred.access_token}',
-        }
-        with self.auth_lock:
-            resp = self.sess.post(urljoin(self.base, '/oauth/token'), json={
-                'refresh_token': cred.refresh_token,
-                'client_id': cred.client,
-                'client_secret': cred.secret,
-                'redirect_uri': self.redirect_url,
-                'grant_type': 'refresh_token',
-            }, headers=headers, timeout=self.timeout)
-            # 401: If the refresh_token is invalid, you'll get a 401 error.
-            # 403:  # Forbidden - invalid API key or unapproved app
-            if resp.status_code in (401, 403):
-                return self.auth()
-            if resp.status_code == 200:
-                self.set_access_token(resp.json())
-                return True
-        fflog(f'[TRAKT][AUTH] Refresh token failed {resp.status_code}: {resp.text}')
-        if resp.status_code == 400:
+        """Refresh access token, fall back to device authentication only if `const.trakt.auth.auto` is set."""
+        if self.refresh_token():
+            return True
+        if const.trakt.auth.auto:
             fflog('[TRAKT][AUTH] Force authorize...')
-            if self.auth():
-                fflog('[TRAKT][AUTH] Authorized')
-                return True
-            fflog('[TRAKT][AUTH] Authorize FAILED')
-            return False
-        raise TraktAuthError.from_response(resp, 'Can not refresh access token')
+            return self.auth()
+        return False
 
-    def _get_access_token(self, device_code: str, cred: TraktCredentials) -> Optional[JsonData]:
+    def refresh_token(self) -> bool:
+        """Exchange refresh_token for access_token. Safe for concurrent callers (double-checked under auth_lock)."""
+        with self.auth_lock:
+            cred = self.credentials()
+            # Another thread may have refreshed while we waited for the lock — token is fresh, nothing to do.
+            if cred.access_token and cred.expires_at and cred.expires_at - utc_timestamp() >= const.trakt.connection.close_to_token_expire:
+                return True
+            if not cred.refresh_token:
+                return False
+            fflog('[TRAKT] Refresh token')
+            headers = {
+                # "Content-Type": "application/json",
+                'trakt-api-key': cred.client,
+                'trakt-api-version': '2',
+                # 'Authorization': f'bearer {cred.access_token}',
+            }
+            resp: requests.Response | None = None
+            for i in range(2):
+                try:
+                    resp = self.sess.post(urljoin(self.base, '/oauth/token'), json={
+                        'refresh_token': cred.refresh_token,
+                        'client_id': cred.client,
+                        'client_secret': cred.secret,
+                        'redirect_uri': self.redirect_url,
+                        'grant_type': 'refresh_token',
+                    }, headers=headers, timeout=self.timeout)
+                except requests.RequestException as exc:
+                    fflog(f'[TRAKT][AUTH] Refresh token failed: {exc}')
+                    return False
+                if resp.status_code == 200:
+                    self.set_access_token(resp.json())
+                    return True
+                # 401: If the refresh_token is invalid, you'll get a 401 error.
+                # 403:  # Forbidden - invalid API key or unapproved app
+                if resp.status_code in (401, 403):
+                    # Defensive: another thread may have rotated the token — re-check before giving up.
+                    fresh = self.credentials()
+                    if fresh.refresh_token and fresh.refresh_token != cred.refresh_token:
+                        return True
+                    break
+                if resp.status_code >= 429:
+                    after = int(resp.headers.get('Retry-After') or 0)
+                    fflog.debug(f'[TRAKT][AUTH] Refresh token rate limit {resp.status_code}, retry after {after}')
+                    if after > 60:
+                        break
+                    xsleep(after or self.try_delay)
+                elif resp.status_code >= 400:
+                    break
+            if resp is not None:
+                fflog(f'[TRAKT][AUTH] Refresh token failed {resp.status_code}: {resp.text}')
+            return False
+
+    def _get_access_token(self, device_code: str, cred: TraktCredentials) -> JsonData | None:
         """Poll for the access_token."""
         # see: https://trakt.docs.apiary.io/#reference/authentication-devices/get-token/poll-for-the-access_token
         resp = self.sess.post(urljoin(self.base, '/oauth/device/token'), json={
@@ -644,7 +701,7 @@ class TraktApi:
         if not cred:
             return True  # no session, nothing to do
         self.remove_access_token()
-        self.post('oauth/revoke', credentials=cred, login_required=True, data={
+        self.post('oauth/revoke', credentials=cred, login_required=True, empty={}, data={
             'token': cred.access_token,
             'client_id': cred.client,
             'client_secret': cred.secret,
@@ -747,33 +804,45 @@ class TraktApi:
         """Start watching in a media center."""
         return self._scrobble_ref('start', ref=ref, progress=progress)
 
-    def get_watching(self, user: str = 'me') -> Optional[JsonData]:
+    def get_watching(self, user: str = 'me') -> JsonData | None:
         """Get what a user is currently watching."""
         resp = self.get(f'users/{user}/watching', errors='ignore', login_required=True)
         if isinstance(resp, Mapping):
             return resp
         return None
 
-    def get_playblack_list(self, *, extended: ExtendedInfo = '', type: Optional[PlayContentType] = None, errors: str = 'ignore') -> Sequence[JsonData]:
-        """Get playback progress."""
+    def get_playblack_list(self, *, extended: ExtendedInfo = '', type: PlayContentType | None = None,
+                           errors: str = 'ignore') -> Sequence[JsonData] | None:
+        """Get playback progress. Returns None on failure."""
         if type is None or type in get_typing_args(PlayContentType):
             ctype = f'{type}s' if type else ''
             resp = self.get(f'sync/playback/{ctype}', errors=errors, extended=extended, login_required=True)
         else:
             raise ValueError(f'TraktApi.get_playblack_list() got incorrect type {type!r}')
-        return resp if isinstance(resp, Sequence) else ()
+        return resp if isinstance(resp, Sequence) else None
 
     def remove_playback(self, playback_id: int, *, errors: str = 'ignore') -> bool:
         """Remove a playback item (progress) by trakt playback item ID."""
         return self.delete(f'sync/playback/{playback_id}', errors=errors, login_required=True)
 
-    def get_watched_list(self, type: WatchContentType, *,
-                         extended: ExtendedInfo = '', errors: str = 'ignore') -> Sequence[JsonData]:
-        """Get watched list."""
+    def get_watched_list(self,
+                         type: WatchContentType,
+                         *,
+                         extended: ExtendedInfo = '',
+                         errors: str = 'ignore',
+                         page: int | None = None,
+                         ) -> Sequence[JsonData] | None:
+        """Get watched list. Returns None on failure."""
         if type not in get_typing_args(WatchContentType):
             raise ValueError(f'TraktApi.get_watched_list() got incorrect type {type!r}')
-        resp = self.get(f'sync/watched/{type}', errors=errors, extended=extended, login_required=True)
-        return resp if isinstance(resp, Sequence) else ()
+        if page is None:
+            page = ALL_PAGES
+        if page == ALL_PAGES:
+            with self.depagination() as trakt:
+                resp = trakt.get(f'sync/watched/{type}', errors=errors, extended=extended, login_required=True)
+        else:
+            resp = self.get(f'sync/watched/{type}', errors=errors, extended=extended, login_required=True, page=page)
+        return resp if isinstance(resp, Sequence) else None
 
     def get_history_list(self, type: HistoryContentType, *, errors: str = 'ignore') -> Sequence[JsonData]:
         """Get history."""
@@ -786,7 +855,7 @@ class TraktApi:
         return []
 
     def _op_history_item(self, url: str, type: HistoryContentType, ids: Ids,
-                         season: Optional[int] = None, episode: Optional[int] = None) -> Optional[JsonData]:
+                         season: int | None = None, episode: int | None = None) -> JsonData | None:
         """Operate (add/remove) history item, +/- watched play_count."""
         # TODO: add support for "watched_at"
         if type and not type.endswith('s'):
@@ -795,7 +864,7 @@ class TraktApi:
             raise ValueError(f'TraktApi.*_history_item() got incorrect type {type!r}')
         if not ids:
             raise ValueError('TraktApi.*_history_item() no ids.')
-        item: Dict[str, Any] = {'ids': {k: v for k, v in ids.items() if k and v}}
+        item: dict[str, Any] = {'ids': {k: v for k, v in ids.items() if k and v}}
         if type in ('shows', 'seasons', 'episodes') and season is not None:
             item['seasons'] = [{'number': int(season)}]
             if type in ('shows', 'episodes') and episode is not None:
@@ -804,12 +873,12 @@ class TraktApi:
         return self.post(url, data={type: [item]}, login_required=True)
 
     def add_history_item(self, type: HistoryContentType, ids: Ids,
-                         season: Optional[int] = None, episode: Optional[int] = None) -> Optional[JsonData]:
+                         season: int | None = None, episode: int | None = None) -> JsonData | None:
         """Add history item, increments watched play_count."""
         return self._op_history_item('sync/history/', type, ids, season=season, episode=episode)
 
     def remove_history_item(self, type: HistoryContentType, ids: Ids, *,
-                            season: Optional[int] = None, episode: Optional[int] = None) -> Optional[JsonData]:
+                            season: int | None = None, episode: int | None = None) -> JsonData | None:
         """Remove history item, decrements watched play_count."""
         return self._op_history_item('sync/history/remove', type, ids, season=season, episode=episode)
 
@@ -831,7 +900,7 @@ class TraktApi:
                 return any(v for v in (res.get('deleted') or {}).values())
         return False
 
-    def _ref_to_trakt_hist(self, ref: MediaRef) -> Tuple[Optional[HistoryContentType], Ids]:
+    def _ref_to_trakt_hist(self, ref: MediaRef) -> tuple[HistoryContentType | None, Ids]:
         ids = cast(Ids, ref.video_ids.ids())  # it's OK, the same keys
         if ref.type in ('movie', 'show'):  # also seasons and episodes
             mtype = f'{ref.real_type}s'  # hack
@@ -840,8 +909,8 @@ class TraktApi:
         fflog(f'WARNING: wrong ref {ref!r}', stack_depth=2)
         return None, ids
 
-    def get_last_activities(self, *, activities: Optional[Activities] = None, errors: str = 'ignore',
-                            timestamp: Optional[Union[datetime, float]] = None) -> Activities:
+    def get_last_activities(self, *, activities: Activities | None = None, errors: str = 'ignore',
+                            timestamp: datetime | float | None = None) -> Activities:
         """Get last activity."""
         with self.sync_lock:
             old: Activities = self.activities if activities is None else activities
@@ -853,7 +922,10 @@ class TraktApi:
             self.activities = changed
             with self.sync_lock:
                 if self.activities.changed:
-                    if self.activities_changed(self.activities, timestamp=timestamp):
+                    db_changed = self.activities_changed(self.activities, timestamp=timestamp)
+                    if db_changed is None:  # sync failed (eg. incomplete data), keep old activities to sync again next time
+                        self.activities = old
+                    elif db_changed:
                         changed = changed._replace(db_changed=True)
         return changed
 
@@ -862,7 +934,7 @@ class TraktApi:
         act = self.get_last_activities()
         return act.db_changed
 
-    def media(self, type: MainMediaType, id: Union[str, int], *, errors: str = 'ignore') -> JsonData | None:
+    def media(self, type: MainMediaType, id: str | int, *, errors: str = 'ignore') -> JsonData | None:
         """Get media item by type and ID."""
         if type not in get_typing_args(MainMediaType):
             raise ValueError(f'TraktApi.media() got incorrect type {type!r}')
@@ -873,17 +945,17 @@ class TraktApi:
         return None
 
     def id_lookup(self,
-                  id: Union[str, int],
+                  id: str | int,
                   *,
                   service: LookupService,
-                  type: Optional[MediaType] = None,
+                  type: MediaType | None = None,
                   errors: str = 'ignore',
                   ) -> MultiId:
         if service not in get_typing_args(LookupService):
             raise ValueError(f'TraktApi.id_lookup() got incorrect service {service!r}')
         # if type == 'season':
         #     raise ValueError('Trakt.tv does not implement SEASON id lookup')
-        params: Dict[str, str] = {}
+        params: dict[str, str] = {}
         if type:
             params['type'] = type
         data = self.get(f'search/{service}/{id}', params=params, errors=errors, login_required=False)
@@ -907,7 +979,7 @@ class TraktApi:
         show = MultiShowId(vid=show_vid, title=show_item.get('title'))
         return MultiId(type=mtype, ref=ref, vid=vid, show=show, title=title, year=show_item.get('year'), trakt_slug=show_item['ids'].get('slug'))
 
-    def _get_ref(self, it: JsonData, ref_type: Optional[RefType] = None) -> Iterator[MediaRef]:
+    def _get_ref(self, it: JsonData, ref_type: RefType | None = None) -> Iterator[MediaRef]:
         if 'movie' in it:
             yield VideoIds.from_ids(it['movie']['ids']).ref('movie')
         elif 'episode' in it:
@@ -929,16 +1001,16 @@ class TraktApi:
             if iid:
                 yield MediaRef(ref_type, iid)
 
-    def list_refs(self, items: Iterable[JsonData]) -> List[MediaRef]:
+    def list_refs(self, items: Iterable[JsonData]) -> list[MediaRef]:
         """Get refs from media item list."""
         return list(ref for it in items for ref in self._get_ref(it))
 
     def _item_list(self,
-                   data: Optional[JsonResult],
+                   data: JsonResult | None,
                    *,
                    pages: Pages | None,
-                   ref_type: Optional[RefType] = None,
-                   sort: Optional[SortType] = None,  # sort by X-Sort-By and X-Sort-How, has no sense with real pagination
+                   ref_type: RefType | None = None,
+                   sort: SortType | None = None,  # sort by X-Sort-By and X-Sort-How, has no sense with real pagination
                    ) -> ItemList[FFItem]:
         """Return item list with pagination."""
 
@@ -1005,7 +1077,7 @@ class TraktApi:
         # prase items and generate FFItems
         return pages.list(ff for it in items for ff in get_ff(it))
 
-    def _sort_items_with_pages(self, items: Sequence[JsonData], *, sort: Optional[SortType], pages: Optional[Pages]) -> Sequence[JsonData]:
+    def _sort_items_with_pages(self, items: Sequence[JsonData], *, sort: SortType | None, pages: Pages | None) -> Sequence[JsonData]:
         """Item sorting using pages with X-Sort-By and X-Sort-How, ex. 'added.asc'."""
         if pages is None:
             return self._sort_items(items, sort=sort)
@@ -1016,7 +1088,7 @@ class TraktApi:
                     items: Sequence[JsonData],
                     *,
                     # force sort (set by FF)
-                    sort: Optional[SortType],
+                    sort: SortType | None,
                     # trakt user list sort
                     trakt_sort: SortType = '',
                     # api reponse applied sort
@@ -1031,7 +1103,7 @@ class TraktApi:
             from random import randint
             import re
 
-            def define_exctract(default: Any, key: str, tv: Any = '', *, rx: Optional[re.Pattern] = None) -> Any:
+            def define_exctract(default: Any, key: str, tv: Any = '', *, rx: re.Pattern | None = None) -> Any:
                 def extract(it: JsonData):
                     value = it.get(key, default)
                     if obj := it.get('movie'):
@@ -1048,7 +1120,7 @@ class TraktApi:
                 return extract
 
             remove_prefix = re.compile(r'^(?:A|An|The)\s+', flags=re.IGNORECASE)
-            sorting: Dict[SortBy, Callable[[JsonData], Any]] = {
+            sorting: dict[SortBy, Callable[[JsonData], Any]] = {
                 'added':      lambda it: it.get('listed_at', ''),                                  # noqa: E272
                 'collected':  lambda it: it.get('last_collected_at', it.get('collected_at', '')),  # noqa: E272
                 'rank':       lambda it: it.get('rank', ''),                                       # noqa: E272
@@ -1072,7 +1144,7 @@ class TraktApi:
     def general_list(self,
                      type: MainMediaType,
                      list: ListName,
-                     period: Union[None, int, Literal['weekly']] = None,
+                     period: int | Literal['weekly'] | None = None,
                      *,
                      page: int = 1,
                      **kwargs: Unpack[TraktFilters]
@@ -1098,7 +1170,7 @@ class TraktApi:
 
     def box_office(self) -> ItemList[FFItem]:
         """Returns the top 10 grossing movies in the U.S. box office last weekend."""
-        resp: Optional[requests.Response] = self.request('GET', 'movies/boxoffice', data=None)
+        resp: requests.Response | None = self.request('GET', 'movies/boxoffice', data=None)
         if resp is not None:
             data: JsonResult = resp.json()
             if isinstance(data, Sequence):
@@ -1112,7 +1184,7 @@ class TraktApi:
             return self._item_list(data, pages=pages, ref_type='list')
         return ItemList.empty()
 
-    def user_profile(self, user: str = 'me', *, credentials: TraktCredentials | None = None) -> Optional[TraktUserProfile]:
+    def user_profile(self, user: str = 'me', *, credentials: TraktCredentials | None = None) -> TraktUserProfile | None:
         """Returns user profile."""
         data = self.get(f'users/{user}', login_required=True, credentials=credentials)
         if isinstance(data, Mapping):
@@ -1131,10 +1203,10 @@ class TraktApi:
         return ItemList.empty()
 
     def the_list(self,
-                 list_id: Union[int, str],
+                 list_id: int | str,
                  *,
                  page: int = 1,
-                 media_type: Optional[MainMediaType] = None,
+                 media_type: MainMediaType | None = None,
                  ) -> ItemList[FFItem]:
         """Returns user lists by ID only."""
         ctype: str = self._ref2type.get(media_type, '')
@@ -1144,12 +1216,12 @@ class TraktApi:
         return ItemList.empty()
 
     def user_list_items(self,
-                        list_id: Union[int, str],
+                        list_id: int | str,
                         user: str = 'me',
                         *,
-                        page: Optional[int] = None,
-                        media_type: Optional[MainMediaType] = None,
-                        sort: Optional[SortType] = None,  # sort by X-Sort-By and X-Sort-How, has no sense if `page` is used
+                        page: int | None = None,
+                        media_type: MainMediaType | None = None,
+                        sort: SortType | None = None,  # sort by X-Sort-By and X-Sort-How, has no sense if `page` is used
                         ) -> ItemList[FFItem]:
         """Returns user (private too) lists."""
         ctype: str = self._ref2type.get(media_type, '')
@@ -1167,10 +1239,10 @@ class TraktApi:
                           list_type: UserListType,
                           user: str = 'me',
                           *,
-                          media_type: Optional[RefType] = None,
+                          media_type: RefType | None = None,
                           page: int = ALL_PAGES,
-                          sort: Optional[SortType] = None,  # sort by X-Sort-By and X-Sort-How, has no sense if `page` is used
-                          limit: Optional[int] = None,
+                          sort: SortType | None = None,  # sort by X-Sort-By and X-Sort-How, has no sense if `page` is used
+                          limit: int | None = None,
                           noseasons: bool = False,
                           # Hide shows with 100%
                           hide_100: bool = False,
@@ -1182,23 +1254,21 @@ class TraktApi:
         path = ['users', user, list_type]
         if mtype := self._ref2type.get(media_type, ''):
             path.append(mtype)
-        params: Dict[str, Any] = {'page': page or 1, 'limit': limit or const.trakt.page.limit}
         extended = None
         if sort is not None or hide_100:
-            extended = 'full'
+            extended = 'progress'
         elif noseasons:
             extended = 'noseasons'
         login_required = user == 'me'
-        if page == ALL_PAGES:
-            with self.depagination() as trakt:
-                data, pages = trakt.get_with_pages('/'.join(path), params=params, extended=extended, login_required=login_required)
-        else:
-            data, pages = self.get_with_pages('/'.join(path), params=params, extended=extended, login_required=login_required)
+        # `page` (and optional `limit`) must go as top-level kwargs, not nested inside
+        # `params` — get_with_pages() only detects ALL_PAGES via kwargs.get('page'),
+        # and forwards page/limit to request()/DePagination.request() itself.
+        data, pages = self.get_with_pages('/'.join(path), page=page, limit=limit, extended=extended, login_required=login_required)
         if isinstance(data, Sequence):
             if media_type == 'show' and hide_100:
                 def in_progress(it: JsonData) -> bool:
                     if count := it.get('show', {}).get('aired_episodes'):
-                        return 0 < sum(1 for sz in it.get('seasons', []) for ep in sz.get('episodes', []) if ep.get('plays')) < count
+                        return 0 <= sum(1 for sz in it.get('seasons', []) for ep in sz.get('episodes', []) if ep.get('plays')) < count
                     return False
                 data = [it for it in data if in_progress(it)]
             return self._item_list(data, pages=pages, sort=sort)
@@ -1212,7 +1282,7 @@ class TraktApi:
                          people_enabled: bool,
                          show_only: bool = False,  # only shows, no seasons or episodes
                          extra: Iterable[JsonData] = (),  # extra data for each item to set in trakt (like rating, ...)
-                         ) -> Tuple[bool, int]:
+                         ) -> tuple[bool, int]:
         """Proceed (add, remove) trakt user list items. Return True on success and number of proceeded items. Notes are not supported."""
 
         def ex_iter(items: Iterable[FFRef]) -> Iterable[tuple[FFRef, JsonData]]:
@@ -1260,34 +1330,34 @@ class TraktApi:
         return False, 0
 
     def add_to_user_list(self,
-                         list_id: Union[int, str],
+                         list_id: int | str,
                          items: Iterable[FFRef],
                          *,
                          user: str = 'me',
-                         ) -> Tuple[bool, int]:
+                         ) -> tuple[bool, int]:
         """Add items to trakt user list. Return True on success and number of proceeded items. Notes are not supported."""
         return self._proc_list_items(items, path=f'users/{user}/lists/{list_id}/items', remove=False, people_enabled=True)
 
     def remove_from_user_list(self,
-                              list_id: Union[int, str],
+                              list_id: int | str,
                               items: Iterable[FFRef],
                               *,
                               user: str = 'me',
-                              ) -> Tuple[bool, int]:
+                              ) -> tuple[bool, int]:
         """Remove items from trakt user list. Return True on success and number of proceeded items."""
         return self._proc_list_items(items, path=f'users/{user}/lists/{list_id}/items/remove', remove=True, people_enabled=True)
 
     def add_to_generic_list(self,
                             list_type: UserListPostType,
                             items: Iterable[FFRef],
-                            ) -> Tuple[bool, int]:
+                            ) -> tuple[bool, int]:
         """Add items to trakt generic list (favorites, watchlist, collection, ...). Return True on success and number of proceeded items."""
         return self._proc_list_items(items, path=f'sync/{list_type}', remove=False, people_enabled=False, show_only=list_type == 'favorites')
 
     def remove_from_generic_list(self,
                                  list_type: UserListPostType,
                                  items: Iterable[FFRef],
-                                 ) -> Tuple[bool, int]:
+                                 ) -> tuple[bool, int]:
         """Remove items from trakt generic list (favorites, watchlist, collection, ...). Return True on success and number of proceeded items."""
         return self._proc_list_items(items, path=f'sync/{list_type}/remove', remove=True, people_enabled=False, show_only=list_type == 'favorites')
 
@@ -1299,7 +1369,7 @@ class TraktApi:
                          allow_comments: bool = True,
                          privacy: Literal['private', 'link', 'friends', 'public'] = 'private',
                          description: str = '',
-                         ) -> Optional[int]:
+                         ) -> int | None:
         """Create a new user list and return its ID."""
         data = self.post(f'users/{user}/lists', user_required=True, data={
             'name': name,
@@ -1311,7 +1381,7 @@ class TraktApi:
         return data['ids']['trakt'] if isinstance(data, Mapping) and 'ids' in data else None
 
     def delete_user_list(self,
-                         list_id: Union[int, str],
+                         list_id: int | str,
                          *,
                          user: str = 'me',
                          ) -> bool:
@@ -1324,8 +1394,8 @@ class TraktApi:
                      args: Any,
                      *,
                      chunk: int = 0,
-                     sort: Optional[SortType] = None,
-                     ref_type: Optional[RefType] = None,
+                     sort: SortType | None = None,
+                     ref_type: RefType | None = None,
                      ) -> ItemList[FFItem]:
         if isinstance(args, str):
             args = args.split(',')
@@ -1342,20 +1412,23 @@ class TraktApi:
         return ItemList.single(items)
 
     def user_collection(self,
-                        type: Union[MainMediaType, MainMediaTypeList, Sequence[MainMediaType]],
+                        type: MainMediaType | MainMediaTypeList | Sequence[MainMediaType],
                         user: str = 'me',
                         *,
                         chunk: int = 0,
-                        sort: Optional[SortType] = None,
+                        sort: SortType | None = None,
                         ) -> ItemList[FFItem]:
         """Return user collection list items."""
-        # def get(mtype: MainMediaType, limit: int = 0) -> List[FFItem]:
+        # def get(mtype: MainMediaType, limit: int = 0) -> list[FFItem]:
         def get(mtype: MainMediaType) -> Sequence[JsonData]:
             if mtype not in get_typing_args(MainMediaType):
                 raise ValueError(f'TraktApi got incorrect content type {mtype!r}')
             ctype = self._main2type[mtype]
             extended = None if (sort in ('', 'trakt')) else 'full'  # more datails are needed for sorting
-            data = self.get(f'users/{user}/collection/{ctype}', login_required=(user == 'me'), extended=extended)
+            # trakt paginates large collections (100 items/page) - fetch all pages, not just the first one
+            data: JsonResult | None
+            data, _pages = self.get_with_pages(f'users/{user}/collection/{ctype}', page=ALL_PAGES,
+                                               login_required=(user == 'me'), extended=extended)
             if isinstance(data, Sequence):
                 return data
             return []
@@ -1363,13 +1436,13 @@ class TraktApi:
         return self._single_join(get, type, chunk=chunk, sort=sort)
 
     def recommendations(self,
-                        type: Union[MainMediaType, MainMediaTypeList, Sequence[MainMediaType]],
+                        type: MainMediaType | MainMediaTypeList | Sequence[MainMediaType],
                         *,
-                        limit: Optional[int] = None,
+                        limit: int | None = None,
                         chunk: int = 0,
                         ) -> ItemList[FFItem]:
         """Return social recommendations. No media means mix movies and shows."""
-        def get(mtype: MainMediaType) -> List[JsonData]:
+        def get(mtype: MainMediaType) -> list[JsonData]:
             if mtype not in get_typing_args(MainMediaType):
                 raise ValueError(f'TraktApi got incorrect content type {mtype!r}')
             ctype = self._main2type[mtype]
@@ -1386,9 +1459,9 @@ class TraktApi:
         return self._single_join(get, type, chunk=chunk)
 
     def calendarium(self,
-                    type: Union[MainMediaType, MainMediaTypeList, Sequence[MainMediaType]],
+                    type: MainMediaType | MainMediaTypeList | Sequence[MainMediaType],
                     *,
-                    # limit: Optional[int] = None,
+                    # limit: int | None = None,
                     chunk: int = 0,
                     ) -> ItemList[FFItem]:
         """Return callendar list items."""
@@ -1409,7 +1482,7 @@ class TraktApi:
 
         return self._single_join(get, type, chunk=chunk)
 
-    def aliases(self, mtype: MainMediaType, id: Union[int, str]) -> Sequence[JsonData]:
+    def aliases(self, mtype: MainMediaType, id: int | str) -> Sequence[JsonData]:
         """Get miedia aliases, `id` is trakt ID, trakt slug, or IMDB ID."""
         ctype = self._main2type[mtype]
         data = self.get(f'{ctype}/{id}/aliases', login_required=False)
@@ -1485,8 +1558,8 @@ class TraktApi:
 
     # --- Following methods COULD be overrided ---
 
-    def activities_changed(self, activities, *, timestamp: Optional[Union[datetime, float]] = None) -> bool:
-        """Called if activites cahnge is detected. NOTE: it's called under lock."""  # noqa: D401
+    def activities_changed(self, activities, *, timestamp: datetime | float | None = None) -> bool | None:
+        """Called if activites cahnge is detected, returns None on failure. NOTE: it's called under lock."""  # noqa: D401
         return False
 
 
@@ -1514,6 +1587,9 @@ class DeResponse(DeResponseBase):
 class DePagination(DePaginationBase):
     """Proxy to Traktapi using requests with depagination – all pages at once."""
 
+    #: Run TraktApi.get() on the proxy, so self.request() is the depaginated one (ObjectProxy would bind it to the wrapped api).
+    get = TraktApi.get
+
     def __init__(self, api: TraktApi, *, scan_limit: int = const.trakt.page.limit) -> None:
         super().__init__(api)
         self._self_scan_limit: int = scan_limit
@@ -1522,19 +1598,19 @@ class DePagination(DePaginationBase):
                 method: str,
                 url: str,
                 *,
-                data: Optional[JsonData] = None,
+                data: JsonData | None = None,
                 **kwargs: Unpack[TraktRequestKwargs],
-                ) -> Optional[requests.Response]:
+                ) -> requests.Response | None:
         """Send requests to trakt.tv for all pages and return all response lists as single reponse."""
 
-        def req(page: int) -> Sequence[JsonData]:
+        def req(page: int) -> Sequence[JsonData] | None:
             pp = dict(params)
             pp['page'] = page
-            resp = self.__wrapped__.request(method, url, params=pp, data=data, **kwargs)
-            return part if resp and isinstance((part := resp.json()), Sequence) else []
+            resp = self.__wrapped__.request(method, url, params=pp, data=data, **kwargs)  # type: ignore[reportGeneralTypeIssues]  # params is popped from kwargs
+            return part if resp and isinstance((part := resp.json()), Sequence) else None
 
         # 'X-Pagination-Page', 'X-Pagination-Limit', 'X-Pagination-Page-Count', 'X-Pagination-Item-Count'
-        the_resp: Optional[requests.Response] = None
+        the_resp: requests.Response | None = None
         params = dict(kwargs.pop('params', None) or ())
         params.pop('page', None)
         kwargs.pop('page', None)
@@ -1552,16 +1628,22 @@ class DePagination(DePaginationBase):
             # already single page or not sequence (we can not join pages)
             return the_resp
         page_size = int(the_resp.headers.get('X-Pagination-Limit', len(part)))
-        result: List[JsonData] = [*part]
-        # get rest of pages concurrent (in threads)
-        with ThreadPoolExecutor(max_thread_workers()) as pool:
+        result: list[JsonData] = [*part]
+        # get rest of pages concurrent (in threads) — capped independently of the
+        # general thread pool, to avoid bursting Trakt's rate limit on big accounts
+        with ThreadPoolExecutor(const.trakt.scan.page.workers or max_thread_workers()) as pool:
             if limit and page_size:
                 # limit pages by item limit, it works good only if gages has the same number of items
                 parts = pool.map(req, range(2, min(page_count, (limit + page_size - 1) // page_size) + 1))
             else:
                 # all existing pages
                 parts = pool.map(req, range(2, page_count + 1))
-        result.extend(it for part in parts for it in part)
+            parts = list(parts)
+        # incomplete data looks like removed items (eg. unwatched), so a missing page fails the whole request
+        if any(part is None for part in parts):
+            fflog(f'[TRAKT] Incomplete pages of {url}, drop the whole response')
+            return None
+        result.extend(it for part in parts if part for it in part)
         # return all pageas as single response
         the_resp.headers['X-Pagination-Page'] = '1'
         the_resp.headers['X-Pagination-Limit'] = str(len(result))
@@ -1581,7 +1663,7 @@ if __name__ == '__main__':
 
     class TerminalTrakt(TraktApi):
 
-        def __init__(self, client: str, secret: str, tmdb_api_key: Optional[str] = None) -> None:
+        def __init__(self, client: str, secret: str, tmdb_api_key: str | None = None) -> None:
             super().__init__()
             self.client: str = client
             self.secret: str = secret
@@ -1711,31 +1793,8 @@ if __name__ == '__main__':
         elif args.cmd == 'activities':
             jprint(trakt.get_last_activities())
         elif args.cmd == 'sync':
-            from pprint import pprint
-
-            def playback_from_item(item: JsonData, type: str = None) -> TraktPlayback:
-                """Create DB row from trakt item JSON data."""
-                vtype = item.get('type', type)
-                ids = item[vtype]['ids']
-                imdb = ids.get('imdb')
-                tmdb = ids.get('tmdb')
-                ffid = VideoIds.make_video_id(imdb=imdb, tmdb=tmdb)
-                values = {'ffid': ffid}
-                values.update(trakt_id=ids.get('trakt_id'), imdb=imdb, tmdb=tmdb, slug=ids.get('slug'), type=vtype, playback_id=item.get('id'))
-                for attr in ('progress', 'paused_at', 'play_count', 'last_watched_at'):
-                    values[attr] = item.get(attr)
-                if vtype == 'episode':
-                    ep = item['episode']
-                    ids = item['show']['ids']
-                    values.update(episode=ep['number'], season=ep['season'], trakt_id=ids.get('trakt_id'),
-                                  imdb=imdb, tmdb=tmdb, slug=ids.get('slug'))
-                return TraktPlayback(**values)
-
-            pb = [playback_from_item(item) for item in trakt.get_playblack_list()]
-            wm = [playback_from_item(item, type='movie') for item in trakt.get_watched_list('movies')]
-            # ws = [playback_from_item(item, type='episode') for item in trakt.get_watched_list('shows')]
-            out = _playback_merge([], pb, wm)#, ws)
-            pprint(out)
+            jprint({'playback': trakt.get_playblack_list(),
+                    'watched': trakt.get_watched_list('movies')})
         elif args.cmd == 'tmdb':
             # NOT EXISTS (!!!)
             print(json.dumps(trakt.get_tmdb_info(args.type, args.id), indent=2))

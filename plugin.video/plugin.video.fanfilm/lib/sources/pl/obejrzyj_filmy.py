@@ -14,10 +14,11 @@ import re
 import json
 from json import JSONDecodeError
 from base64 import b64encode
-from lib.ff import requests
+from lib.ff import control, requests
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.source_utils import sources_with_links, setting_cookie, DEFAULT_UA
 from lib.ff.settings import settings
+from lib.kolang import L
 from lib.sources import Provider
 if TYPE_CHECKING:
     from lib.ff.item import FFItem
@@ -65,12 +66,12 @@ class _source(Provider):
         """Return request session."""
         if self._session is None:
             self._session = requests.Session()
-            self._session.get(self.URL)  # to get session "active" (cookies)
+            self._session.get(self.URL, timeout=15)  # to get session "active" (cookies)
         return self._session
 
     def request(self, url: str) -> JsonData:
         """Site get request."""
-        resp = self.session.get(url, headers={
+        resp = self.session.get(url, timeout=15, headers={
             'accept': 'application/json',
             'referer': self.URL,
         })
@@ -313,7 +314,7 @@ class FilmyOnlineCc(_source):
             cf_clearance = setting_cookie(setting_name='filmyonline.cookies_cf', cookie_name='cf_clearance')
             if cf_clearance:
                 self._session.cookies.set('cf_clearance', cf_clearance, domain='filmyonline.cc')
-            resp = self._session.get(self.URL)
+            resp = self._session.get(self.URL, timeout=15)
             if resp.status_code == 200:
                 xsrf = self._session.cookies.get('XSRF-TOKEN')
                 if xsrf:
@@ -321,6 +322,8 @@ class FilmyOnlineCc(_source):
                 fflog.debug(f'[{self.PROVIDER.upper()}] session OK, CSRF: {"found" if self._csrf_token else "not found"}')
             else:
                 fflog(f'[{self.PROVIDER.upper()}] home page returned {resp.status_code}')
+                if resp.status_code in (401, 403):
+                    control.groupedInfoDialog('filmyonline_cf_expired', L(32848, 'Refresh cookies'), heading='filmyonline.cc', icon='ERROR')
         return self._session
 
     def request(self, url: str) -> JsonData:
@@ -332,13 +335,15 @@ class FilmyOnlineCc(_source):
         }
         if self._csrf_token:
             headers['X-XSRF-TOKEN'] = self._csrf_token
-        resp = session.get(url, headers=headers)
+        resp = session.get(url, timeout=15, headers=headers)
         fflog.debug(f'[{self.PROVIDER.upper()}] request: {url} -> {resp.status_code}')
         if resp.status_code == 200:
             try:
                 return resp.json()
             except JSONDecodeError:
                 return {}
+        if resp.status_code in (401, 403):
+            control.groupedInfoDialog('filmyonline_cf_expired', L(32848, 'Refresh cookies'), heading='filmyonline.cc', icon='ERROR')
         return {}
 
     def _get_episode_data(self, media_id: str, season: str, episode: str) -> 'JsonData':
@@ -391,7 +396,7 @@ class PremiumsmartEu(_source):
             })
 
             # Fetch the home page to get cookies and CSRF token
-            resp = self._session.get(self.URL)
+            resp = self._session.get(self.URL, timeout=15)
             if resp.status_code == 200:
                 # Extract CSRF token from bootstrapData
                 match = re.search(r'window\.bootstrapData\s*=\s*({.*});', resp.text, re.S)
@@ -436,7 +441,7 @@ class PremiumsmartEu(_source):
             # The token might not be found on the initial page load.
             fflog(f'[{self.PROVIDER.upper()}] no CSRF token after session init: {url}')
 
-        resp = session.get(url, headers=headers)
+        resp = session.get(url, timeout=15, headers=headers)
         fflog.debug(f'[{self.PROVIDER.upper()}] request: {url} -> {resp.status_code}')
 
         if resp.status_code == 200:

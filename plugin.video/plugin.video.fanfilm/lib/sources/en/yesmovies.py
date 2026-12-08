@@ -57,6 +57,11 @@ _TV_SEASON_RE = re.compile(r'\s*-\s*Season\s+\d+\s*$', re.I)
 _RE_HLS_RESOLUTION = re.compile(r'RESOLUTION=(\d+)x(\d+)')
 _RE_HLS_SEGMENT = re.compile(r'^(?!#)(\S+\.ts[^\n\r]*)', re.M)
 
+# Shared across the module (several calls, some from parallel threads and static
+# methods with no self) so repeated requests to the same host reuse one TCP/TLS
+# connection instead of each opening and tearing down its own.
+_session = requests.Session()
+
 
 # ─── source ──────────────────────────────────────────────────────────────────────
 
@@ -148,7 +153,7 @@ class source:
     def _find_mid(self, title: str, year: str, is_tv: bool,
                   season: Optional[str]) -> Optional[str]:
         try:
-            resp = requests.get(
+            resp = _session.get(
                 f'{_BASE}/searching?q={quote_plus(title)}&limit=50&offset=0',
                 headers=_HEADERS,
                 timeout=15,
@@ -184,7 +189,7 @@ class source:
         try:
             ts = int(time.time())
             token = self._encrypt(f'{mid}+{eid}+{sv}+{ts}'.encode())
-            resp = requests.get(f'{_PLAYER}/get/{token}', headers=_PLAYER_HEADERS, timeout=15)
+            resp = _session.get(f'{_PLAYER}/get/{token}', headers=_PLAYER_HEADERS, timeout=15)
             if resp.status_code != 200:
                 return
             data = resp.json()
@@ -217,7 +222,7 @@ class source:
 
     def _resolve_vidara(self, filecode: str) -> Optional[str]:
         try:
-            resp = requests.post(
+            resp = _session.post(
                 f'{_VIDARA}/api/stream',
                 data=json.dumps({'filecode': filecode}).encode(),
                 headers={
@@ -393,7 +398,7 @@ class source:
     @staticmethod
     def _probe_segment_quality(seg_uri: str, headers: dict) -> Optional[str]:
         try:
-            r = requests.get(seg_uri, headers={**headers, 'Range': 'bytes=0-65535'}, timeout=5)
+            r = _session.get(seg_uri, headers={**headers, 'Range': 'bytes=0-65535'}, timeout=5)
             if not r.ok:
                 return None
             data = r.content
@@ -415,7 +420,7 @@ class source:
     @staticmethod
     def _probe_m3u8_quality(m3u8_url: str, headers: dict) -> Optional[str]:
         try:
-            r = requests.get(m3u8_url, headers=headers, timeout=4)
+            r = _session.get(m3u8_url, headers=headers, timeout=4)
             if not r.ok:
                 return None
             sizes = [(int(w), int(h)) for w, h in _RE_HLS_RESOLUTION.findall(r.text)]

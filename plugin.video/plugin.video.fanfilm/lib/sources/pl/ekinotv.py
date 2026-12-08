@@ -63,6 +63,7 @@ class _source:
         self._connect_timestamp: float = 0
         self._sid: Optional[str] = None
         self._ekino_movie_id: Optional[str] = None
+        self.session = requests.Session()
 
     # ── public api ─────────────────────────────────────────────────────────
 
@@ -93,7 +94,7 @@ class _source:
 
             url = urlparse.urljoin(self.base_link, url)
             # fflog(f'{url=}')
-            resp = requests.get(url, headers={'User-Agent': ua})
+            resp = self.session.get(url, headers={'User-Agent': ua})
             if resp:
                 page_html = resp.text
             else:
@@ -156,7 +157,7 @@ class _source:
                 if not self.api_key:
                     ua = source_utils.DEFAULT_UA
 
-                    resp = requests.get(urlparse.urljoin(self.base_link, url),
+                    resp = self.session.get(urlparse.urljoin(self.base_link, url),
                                         headers={'User-Agent': ua})
                     if resp:
                         resp = resp.text
@@ -168,7 +169,7 @@ class _source:
                     mid_match = re.search(r"var movieId\s*=\s*'?(\d+)'?", resp)
                     if sid_match:
                         self._sid = sid_match.group(1)
-                        fflog(f'ekinotv: sources: SID={self._sid[:20]}...')
+                        fflog('ekinotv: sources: session established')
                     if mid_match:
                         self._ekino_movie_id = mid_match.group(1)
                         fflog(f'ekinotv: sources: movieId={self._ekino_movie_id}')
@@ -334,7 +335,7 @@ class _source:
                 fflog(f'ekinotv: resolve: mode /watch/f/ {watch_url}')
 
             ua = source_utils.DEFAULT_UA
-            resp = requests.get(watch_url, allow_redirects=False, headers={'User-Agent': ua})
+            resp = self.session.get(watch_url, allow_redirects=False, headers={'User-Agent': ua})
             if not resp:
                 fflog('ekinotv: resolve: no response from server')
                 return None
@@ -387,7 +388,7 @@ class _source:
                 vidoo_id_match = re.search(r'vidoo\.stream/(?:p|e)/([A-Za-z0-9]+)', embed_url)
                 if vidoo_id_match:
                     vid_id = vidoo_id_match.group(1)
-                    vid_api = requests.post(
+                    vid_api = self.session.post(
                         f'https://vidoo.stream/api/source/{vid_id}',
                         data=f'r={urlparse.quote(self.base_link)}&d=vidoo.stream',
                         headers={
@@ -509,7 +510,7 @@ class _source:
                         search_link = urlparse.urljoin(self.base_link, self.search_link) % title_query
                         # fflog(f'{search_link=}')
 
-                        resp = requests.get(search_link)  # request to server
+                        resp = self.session.get(search_link)  # request to server
                         if resp:
                             resp = resp.text
                         else:
@@ -798,7 +799,7 @@ class _source:
             xsleep(self._connect_timestamp + self.CONNECTION_INTERVAL - now)
         self._connect_timestamp = monotonic()
         try:
-            response = requests.get(url, headers=header, timeout=30)
+            response = self.session.get(url, headers=header, timeout=30)
             response.raise_for_status()
             return response.json()
         except requests.exceptions.HTTPError as e:

@@ -25,7 +25,7 @@ from functools import lru_cache
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
 from attrs import frozen, evolve
-from xbmcvfs import translatePath, mkdirs, File, makeLegalFilename, listdir
+from xbmcvfs import translatePath, mkdirs, File, makeLegalFilename, listdir, exists as vfs_exists
 from xbmc import executebuiltin
 from xbmcgui import Dialog
 from datetime import datetime, timedelta
@@ -119,6 +119,9 @@ class LibTools:
 
     _DEBUG_FOLDER: ClassVar[Optional[str]] = None
     _DRY_RUN: ClassVar[bool] = False
+    #: Counters for the "Added: N movie(s), M episode(s)" summary log - reset at the start of add().
+    _added_movies: int = 0
+    _added_episodes: int = 0
 
     # EN locales
     EN_LOCALES: ClassVar[Sequence[str]] = ('en-US', 'en-GB', 'en')
@@ -182,11 +185,16 @@ class LibTools:
                 title = self.item_title(item)
         full_title = make_legal_fname(f'{title}{suffix}')
 
-        return FileTarget(path=path / full_title, mode=const.library.strm_filename, titles={
+        # Episodes only need SxxEyy to scrape (see Kodi docs), so skip repeating the title there -
+        # shorter path, and sidesteps title-related illegal-character issues on strict targets
+        # (e.g. network shares). Movies keep the configured format.
+        mode = StrmFilename.BARE if item.ref.type == 'show' else const.library.strm_filename
+        return FileTarget(path=path / full_title, mode=mode, titles={
             StrmFilename.DOT: TitleFormat(title=self.old_legal_filename(title), sep='.'),
             StrmFilename.LOW_LINE: TitleFormat(title=self.old_legal_filename(title, sep='_'), sep='.'),
             StrmFilename.TITLE: TitleFormat(title=make_legal_fname(title), sep=' '),
             StrmFilename.TITLE_YEAR: TitleFormat(title=full_title, sep=' '),
+            StrmFilename.BARE: TitleFormat(title='', sep=''),
         })
 
     @overload
@@ -254,20 +262,17 @@ class LibTools:
             tmdb = str(tmdb)
 
         if all_episodes:
-            fflog(f'Sprawdzanie serialu z ID: {tmdb}/{imdb} z rokiem: {year}')
             tvshow = find_tvshow()
             if tvshow:
-                fflog(f'Znaleziono serial: {tvshow.get("title") or tvshow.get("originaltitle")} (tvshowid: {tvshow["tvshowid"]})')
+                # fflog(f'Found show: {tvshow.get("title") or tvshow.get("originaltitle")} (tvshowid: {tvshow["tvshowid"]})')
                 episodes_in_library = get_episodes(tvshow['tvshowid'], include_streamdetails=include_streamdetails)
                 return [ep for ep in episodes_in_library]
-            fflog(f'Serial z ID: {tmdb}/{imdb} nie znaleziony w bibliotece.')
+            # fflog(f'Show with ID: {tmdb}/{imdb} not found in library.')
             return None
 
         elif season is not None and episode is not None:
-            fflog(f'Sprawdzanie odcinka S{season}E{episode} serialu z ID: {tmdb}/{imdb}')
             tvshow = find_tvshow()
             if tvshow:
-                fflog(f'Znaleziono serial (tvshowid: {tvshow["tvshowid"]}), sprawdzam odcinek...')
                 filter_params = {
                     'and': [
                         {'field': 'season', 'operator': 'is', 'value': season},
@@ -277,13 +282,12 @@ class LibTools:
                 episodes_in_library = get_episodes(tvshow['tvshowid'], filter_params, include_streamdetails=include_streamdetails)
                 if episodes_in_library:
                     return episodes_in_library[0] if include_streamdetails else episodes_in_library[0]['file']
-                fflog(f'Odcinek S{season}E{episode} nie znaleziony.')
-            else:
-                fflog(f'Serial z ID: {tmdb}/{imdb} nie znaleziony.')
+                # fflog(f'Episode S{season}E{episode} not found.')
+            # else:
+                # fflog(f'Show with ID: {tmdb}/{imdb} not found.')
             return None
 
         else:
-            fflog(f'Sprawdzanie filmu z ID: {tmdb}/{imdb} z rokiem: {year}')
             try:
                 movies = rpc_client.rpc_list(
                     'VideoLibrary.GetMovies',
@@ -292,11 +296,11 @@ class LibTools:
                 )
                 for movie in movies:
                     if match_id(movie):
-                        fflog(f'Znaleziono film: {movie.get("title") or movie.get("originaltitle")}')
+                        # fflog(f'Found movie: {movie.get("title") or movie.get("originaltitle")}')
                         return movie if include_streamdetails else movie['file']
-                fflog(f'Film z ID: {tmdb}/{imdb} nie znaleziony.')
+                # fflog(f'Movie with ID: {tmdb}/{imdb} not found.')
             except Exception:
-                fflog(f'Błąd podczas sprawdzania filmu z ID: {tmdb}/{imdb}')
+                fflog(f'ERROR: Failed to check movie in library for {tmdb}/{imdb}.')
             return None
 
     def clear_cache(self):
@@ -330,6 +334,12 @@ class LibTools:
             return path
         if mkdirs(path):
             return path
+        # xbmcvfs.mkdirs() can report False even though the directory was actually created (seen
+        # live: fresh, previously-empty library folders still got a False here) - before calling
+        # this a real failure, check the real (non-fuzzy) VFS existence, trailing slash required
+        # for a directory check.
+        if vfs_exists(f'{path}/'):
+            return path
         return None
 
     def write_nfo(self, path: str, item: FFItem) -> None:
@@ -356,8 +366,8 @@ class LibTools:
             tree.write(path, encoding="UTF-8", xml_declaration=True, method="xml")
 
     @contextmanager
-    def open_title(self, target: FileTarget, fname_format: str) -> Iterator[KodiWritableFile]:
-        """Open file to write with title or old_titles if detected."""
+    def open_title(self, target: FileTarget, fname_format: str) -> Iterator[tuple[APath, KodiWritableFile]]:
+        """Open file to write with title or old_titles if detected. Yields (resolved path, file)."""
         path = target.path
         for mode, tit in target.titles.items():
             if mode != target.mode and (old := exists(path / fname_format.format(title=tit.title, sep=tit.sep))):
@@ -369,10 +379,10 @@ class LibTools:
             path = path / fname_format.format(title=fmt.title, sep=fmt.sep)
         if self._DRY_RUN:
             print(f'DRY: write title {path}')
-            yield DummyFile()
+            yield path, DummyFile()
         else:
             with self.write(path) as file:
-                yield file
+                yield path, file
 
     def _add_movie(self, item: FFItem, *, reload: bool = True) -> None:
         """Add single movie to the library."""
@@ -383,14 +393,19 @@ class LibTools:
         year = item.vtag.getYear()
         if settings.getBool('library.check'):
             if self.check_in_library(tmdb=item.video_ids.tmdb, imdb=imdb_id, year=year):
-                fflog(f'Film {imdb_id} already exists in library.')
                 return
 
-        if old := self.mkdirs(target.path):
+        if (old := self.mkdirs(target.path)) is not None:
             target = evolve(target, path=old)
+        else:
+            fflog(f'ERROR: Failed to create movie folder {target.path!r} for {imdb_id}. Aborting.')
+            return
+        self._added_movies += 1
         # prepare strm file
-        with self.open_title(target, '{title}.strm') as f:
-            f.write(str(url_for(play, ref=MediaRef('movie', ref.ffid))))
+        with self.open_title(target, '{title}.strm') as (strm_path, f):
+            ok: bool = f.write(str(url_for(play, ref=MediaRef('movie', ref.ffid))))
+        if not ok:
+            fflog(f'ERROR: Failed to write movie file for {imdb_id} (file write returned False): {strm_path!r}')
         # prepare nfo file
         with self.write(target.path / 'movie.nfo') as f:
             f.write(ffinfo.web_url(ref))
@@ -416,15 +431,15 @@ class LibTools:
 
     def _write_episode(self, ep: FFItem, *, target: FileTarget, existing_episodes: Optional[List[InLibDict]]) -> None:
         """Write single episode."""
-        fflog(f'Entering _write_episode for S{ep.season:02d}E{ep.episode:02d}.')
-
         if not self._should_write_episode(ep, existing_episodes):
             return  # Episode should not be written
 
-        fflog(f'Attempting to write episode S{ep.season:02d}E{ep.episode:02d}.')
-        with self.open_title(target, f'{{title}}{{sep}}S{ep.season:02d}E{ep.episode:02d}.strm') as f:
-            f.write(str(url_for(play, ref=MediaRef('show', ep.ref.ffid, season=ep.ref.season, episode=ep.ref.episode))))
-        fflog(f'Successfully wrote episode S{ep.season:02d}E{ep.episode:02d}.')
+        with self.open_title(target, f'{{title}}{{sep}}S{ep.season:02d}E{ep.episode:02d}.strm') as (strm_path, f):
+            ok: bool = f.write(str(url_for(play, ref=MediaRef('show', ep.ref.ffid, season=ep.ref.season, episode=ep.ref.episode))))
+        if ok:
+            self._added_episodes += 1
+        else:
+            fflog(f'ERROR: Failed to write episode S{ep.season:02d}E{ep.episode:02d} (file write returned False): {strm_path!r}')
 
     def _write_season(self, sz: FFItem, *, target: FileTarget, flat: bool, existing_episodes: Optional[List[InLibDict]]) -> None:
         """Write single season."""
@@ -432,11 +447,12 @@ class LibTools:
         episodes_to_write = [ep for ep in sz.episode_iter() if self._should_write_episode(ep, existing_episodes)]
 
         if not episodes_to_write:
-            fflog(f'No episodes to write for Season {sz.season}. Skipping season folder creation.')
             return  # No episodes to write, so skip creating the season folder
 
         season_path = target.path if flat else target.path / f'Season {sz.season}'
-        self.mkdirs(season_path)
+        if self.mkdirs(season_path) is None:
+            fflog(f'ERROR: Failed to create season folder {season_path!r}. Skipping Season {sz.season}.')
+            return
         # check style of first episode (with or without year) - optamlize, to avoid checking for each episode
         for mode, tit in target.titles.items():
             if mode != target.mode and exists(season_path / f'{tit.title}{tit.sep}S{sz.season:02d}E01.strm'):
@@ -455,7 +471,7 @@ class LibTools:
         """Add single show (with all episodes) to the library."""
         show_item = item if item.ref.is_show else item.show_item
         if show_item is None:
-            fflog(f'Missing show_item for {item.ref!r}')
+            fflog(f'ERROR: Missing show_item for {item.ref!r}.')
             return
         target = self.item_path_and_title(show_item)
         existing_episodes = None
@@ -468,8 +484,6 @@ class LibTools:
                 existing_episodes: Optional[List[InLibDict]] = result
             else:
                 existing_episodes = None
-        else:
-            fflog(f'Library check is disabled, adding all episodes for {imdb_id}.')
 
         # Determine if any episodes need to be written for the entire show
         any_episode_to_write = False
@@ -491,11 +505,13 @@ class LibTools:
                 any_episode_to_write = True
 
         if not any_episode_to_write:
-            fflog(f'No episodes to write for show {imdb_id}. Skipping show folder creation.')
             return  # No episodes to write, so skip creating the show folder
 
-        if old := self.mkdirs(target.path):
+        if (old := self.mkdirs(target.path)) is not None:
             target = evolve(target, path=old)
+        else:
+            fflog(f'ERROR: Failed to create show folder {target.path!r} for {imdb_id}. Aborting.')
+            return
 
         if const.library.flat_show_folder:
             flat = True
@@ -516,10 +532,12 @@ class LibTools:
                 season_target = target
             else:
                 season_target = evolve(target, path=target.path / f'Season {item.season}')
-            self.mkdirs(season_target.path)
+            if self.mkdirs(season_target.path) is None:
+                fflog(f'ERROR: Failed to create season folder {season_target.path!r}. Aborting.')
+                return
             self._write_episode(item, target=season_target, existing_episodes=existing_episodes)
         else:
-            fflog(f'PANIC!!! unknown ref {item.ref!r}')
+            fflog(f'ERROR: Unknown ref type {item.ref!r}.')
         # prepare nfo file
         with self.write(target.path / 'tvshow.nfo') as f:
             f.write(ffinfo.web_url(show_item.ref))
@@ -527,24 +545,41 @@ class LibTools:
         if reload:
             executebuiltin("UpdateLibrary(video)", True)
 
-    def add(self, items: FFRef | Iterable[FFRef], *, reload: bool = True) -> None:
-        """Add item or items (normalized with TMDB id). Get skeleton data."""
+    def add(self, items: FFRef | Iterable[FFRef], *, reload: bool = True, dedup: set[MediaRef] | None = None) -> None:
+        """
+        Add item or items (normalized with TMDB id). Get skeleton data.
+
+        :param dedup: shared across chunked calls covering one logical sync run (see
+            lib.service.main.add_to_library()). Only guards the disk write below - every item
+            still goes through the skeleton fetch above, which is what actually resolves an
+            IMDb-only ref to its real (comparable) TMDB id in the first place.
+        """
         if isinstance(items, (MediaRef, FFItem)):
             items = [items]
         # precheck and filter only movies and shows
         items = [it for it in items if it is not None and it.type in ('movie', 'show')]
         if not items:
             return
+        fflog(f'Library folders: movies={self.movies_dir!r}, tv={self.tv_dir!r}')
+        self._added_movies = 0
+        self._added_episodes = 0
         # get base EN info
         for item in ffinfo.get_en_skel_items(items, locale=const.library.title_language):
             if self._DRY_RUN:
                 print(f'ADD: {item}')
+            if dedup is not None:
+                if item.ref in dedup:
+                    fflog(f'Skipping {item.ref!r} - already written earlier in this sync run.')
+                    continue
+                dedup.add(item.ref)
             if item.ref.is_movie:
                 self._add_movie(item, reload=reload)
             elif item.ref.type == 'show':  # show, season, episode
                 self._add_show(item, reload=reload)
             else:
-                fflog(f'Unsupported type {item.ref!r}')
+                fflog(f'ERROR: Unsupported type {item.ref!r}.')
+        source = 'sync' if dedup is not None else 'manual'
+        fflog(f'Added: {self._added_movies} movie(s), {self._added_episodes} episode(s) ({source}).')
         if settings.getBool('library.check'):
             self.clear_cache()
 
@@ -559,7 +594,7 @@ class LibTools:
         elif item.ref.type == 'show':  # show, season, episode
             self._add_show(item, reload=reload)
         else:
-            fflog(f'Unsupported type {item.ref!r}')
+            fflog(f'ERROR: Unsupported type {item.ref!r}.')
         if settings.getBool('library.check'):
             self.clear_cache()
 

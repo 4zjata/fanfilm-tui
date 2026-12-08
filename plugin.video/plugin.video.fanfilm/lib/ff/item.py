@@ -6,6 +6,8 @@ from sys import version_info as PY
 from enum import Enum, IntFlag
 from copy import deepcopy
 from datetime import datetime, date as dt_date, time as dt_time, timezone
+from weakref import WeakValueDictionary
+import atexit
 from typing import Any, Sequence, Mapping, Iterable, Iterator, Callable, ClassVar, Generic, TYPE_CHECKING
 from typing import TypeVar, Type, NamedTuple, overload
 from typing_extensions import Literal, TypeAlias, Protocol, Self
@@ -16,11 +18,11 @@ from .types import JsonData, is_datetime_instance
 from xbmcgui import ListItem as XbmcListItem
 from xbmc import Actor, InfoTagVideo
 
-from .. import MOCK
+from .. import MOCK, DEBUG_LEFTOVER_OBJECTS
 from ..defs import RefType, MediaRef, VideoIds, MediaProgress, IdsDict
 from .log_utils import fflog
 from .debug.profiler import profiler
-from .tricks import dump_obj_gets, str_removeprefix, super_get_attr, super_set_attr, MISSING, MissingType, InvalidString
+from .tricks import dump_obj_gets, str_removeprefix, super_get_attr, super_set_attr, MISSING, MissingType, InvalidString, make_mutable_metaclass
 from .calendar import fromisoformat, timestamp as dt_timestmap, timezone_str, astimezone
 from ..kolang import L
 from const import const
@@ -29,6 +31,7 @@ from cdefs import ItemDetailLevel
 if TYPE_CHECKING:
     from .kodidb import KodiVideoInfo
     from .menu import Target, ContextMenuItem
+    from ..defs import FFRef
     InfoTagVideoProxyType = InfoTagVideo
 else:
     InfoTagVideoProxyType = ObjectProxy
@@ -57,9 +60,15 @@ EpisodeType: TypeAlias = Literal['', 'standard',
 
 T = TypeVar('T')
 
-_EMPTY_VTAG: InfoTagVideo = XbmcListItem().getVideoInfoTag()
-NO_DATE: str = _EMPTY_VTAG.getPremieredAsW3C()
-NO_DATETIME: str = _EMPTY_VTAG.getLastPlayedAsW3C()
+def _empty_vtag_dates() -> tuple[str, str]:
+    """Read "empty" date/datetime markers without keeping the InfoTagVideo/ListItem alive."""
+    vtag: InfoTagVideo = XbmcListItem().getVideoInfoTag()
+    return vtag.getPremieredAsW3C(), vtag.getLastPlayedAsW3C()
+
+
+NO_DATE: str
+NO_DATETIME: str
+NO_DATE, NO_DATETIME = _empty_vtag_dates()
 
 
 class VarApi(NamedTuple, Generic[T]):
@@ -346,15 +355,7 @@ class Person:
         return None
 
 
-class _FFMetaClass(type):
-    """FFItem meta-class to modify ListItem__init__ arguments."""
-
-    def __call__(self, *args, **kwargs):
-        return self.__new__(self, *args, **kwargs)
-        # return super().__call__(*args, **kwargs).__wrapped__
-
-
-class FFActor(Actor, metaclass=_FFMetaClass):
+class FFActor(Actor, metaclass=make_mutable_metaclass(Actor, call_init=False)):
     """Extended actor/person."""
 
     def __new__(cls,
@@ -804,8 +805,7 @@ class FFVTag(InfoTagVideoProxyType):
 
 
 @json_vars_deco
-# class FFItem(XbmcListItem, **_ffitem_metaclass_kwargs):
-class FFItem(XbmcListItem, metaclass=_FFMetaClass):
+class FFItem(XbmcListItem, metaclass=make_mutable_metaclass(XbmcListItem, call_init=False)):
     """
     FanFilm xbmcgui.ListItem wrapper to keep URL and is_folder flag.
 
@@ -851,6 +851,11 @@ class FFItem(XbmcListItem, metaclass=_FFMetaClass):
     Mode: ClassVar[type[FMode]] = FMode
     ArtLabels: ClassVar[tuple[str, ...]] = ('thumb', 'poster', 'banner', 'fanart', 'clearart', 'clearlogo', 'landscape', 'icon')
     AIRED_DATE: ClassVar[dt_date] = dt_date(2000, 1, 1)  # arbitrary old date
+    _ALL_ITEMS: ClassVar[WeakValueDictionary[int, FFItem]] = WeakValueDictionary()
+    #: Attributes referring to FFItem (directly, as a sequence, or through an object declaring its own LINK_VARS).
+    #: They form cycles the Kodi GC can not collect, see destroy_ffitems().
+    LINK_VARS: ClassVar[tuple[str, ...]] = ('children_items', 'show_item', 'season_item',
+                                            'last_episode_to_air', 'next_episode_to_air', 'progress')
 
     def __new__(cls,
                 #: Kodi LiteItem label.
@@ -858,7 +863,7 @@ class FFItem(XbmcListItem, metaclass=_FFMetaClass):
                 #: Kodi LiteItem label2.
                 label2: str | None = None,
                 #: Kodi ListItem path.
-                path: str | None = None,
+                path: str = '',
                 # Kodi LiteItem offscreen flag (faster render).
                 offscreen: bool = True,
                 **kwargs):
@@ -884,7 +889,7 @@ class FFItem(XbmcListItem, metaclass=_FFMetaClass):
         elif isinstance(label, str) and isinstance(label2, int):
             kwargs.setdefault('type', label)
             kwargs.setdefault('ffid', label2)  # only for "movie" and "show"
-            label = label2 = None
+            label = label2 = ''
         elif isinstance(label, str) and isinstance(label2, VideoIds):
             kwargs.setdefault('type', label)
             kwargs.setdefault('ffid', label2.ffid)  # only for "movie" and "show"
@@ -897,11 +902,21 @@ class FFItem(XbmcListItem, metaclass=_FFMetaClass):
         # xbmcgui.ListItem.__new__ positional arguments only
         if label is not None and not isinstance(label, str):
             fflog(f'ERROR: incorrect type: FFItem({label!r})')
+        # `label` legitimately defaults to None (sentinel checked by the isinstance() branches
+        # above); xbmcgui.ListItem (SWIG) needs a string, not None, at this point.
+        if label is None:
+            label = ''
+        if label2 is None:
+            label2 = ''
         obj = super().__new__(cls, label, label2, path, offscreen)
         # obj.__init__(label, label2, path, offscreen)
         # # ffitem keyword argument only
         # obj.__ff_init__(**kwargs)
         obj.__init__(label, label2, path, offscreen, **kwargs)
+        if DEBUG_LEFTOVER_OBJECTS >= 2:  # a traceback per item is expensive, see lib/__init__.py
+            import traceback
+            obj._traceback = ''.join(traceback.format_stack(limit=25))
+        FFItem._ALL_ITEMS[id(obj)] = obj
         return obj
 
     # @profiler(sort_by=['cumtime', 'tottime'], cumulative=True)
@@ -1092,6 +1107,57 @@ class FFItem(XbmcListItem, metaclass=_FFMetaClass):
     def __hash__(self) -> int:
         """Return hash of item."""
         return hash(id(self))
+
+    @classmethod
+    def destroy_ffitems(cls, ffitems: Iterable[FFRef]) -> None:
+        """Destroy FFItems, free memory. Only FFItems are destroyed, other are ignored."""
+        import gc
+
+        def links(obj: Any) -> Iterator[tuple[Any, str, Any]]:
+            """Yield (owner, attribute, value) for every declared link to FFItem(s), descending into link holders."""
+            for name in getattr(type(obj), 'LINK_VARS', ()):
+                value = getattr(obj, name, None)
+                if value is None:
+                    continue
+                if not isinstance(value, FFItem) and hasattr(type(value), 'LINK_VARS'):
+                    yield from links(value)  # a holder, eg. MediaProgress, it keeps its own links
+                else:
+                    yield obj, name, value
+
+        # Find all related items. The whole graph has to be collected, its cycles are invisible to the Kodi GC
+        # (xbmcgui.ListItem has no Py_TPFLAGS_HAVE_GC), so anything left linked is leaked until the interpreter dies.
+        items: dict[int, FFItem] = {}
+        queue: list[FFItem] = [it for it in ffitems if isinstance(it, FFItem)]
+        while queue:
+            it = queue.pop()
+            if id(it) in items:
+                continue
+            items[id(it)] = it
+            for _, _, value in links(it):
+                for sub in ((value,) if isinstance(value, FFItem) else value):
+                    if isinstance(sub, FFItem) and id(sub) not in items:
+                        queue.append(sub)
+        # destroy all items
+        for it in items.values():
+            for owner, name, value in links(it):
+                try:
+                    setattr(owner, name, None)
+                except AttributeError:  # frozen (attrs) holder, eg. MediaProgress
+                    object.__setattr__(owner, name, None)
+            it.aliases_info = ()
+            if it._vtag is not None:
+                vtag = it._vtag
+                vtag._self_actors.clear()
+                vtag._self_crew.clear()
+                vtag._self_ratings.clear()
+                it._vtag = None
+        # free memory
+        gc.collect()
+
+    @classmethod
+    def _destroy_all_items(cls):
+        """Destroy all created items. Called at the end of every plugin call (see default.py) and on atexit."""
+        cls.destroy_ffitems(list(FFItem._ALL_ITEMS.values()))  # a copy, the registry shrinks while items die
 
     def dumps(self, *, indent: int = 2, margin: int = 0) -> str:
         if not indent:
@@ -1493,7 +1559,7 @@ class FFItem(XbmcListItem, metaclass=_FFMetaClass):
         """Get available images (needed for video scrapers)."""
         return deepcopy(self._available_fanart)
 
-    def setAvailableFanart(self, images: List[ArtValues]) -> None:
+    def setAvailableFanart(self, images: list[ArtValues]) -> None:
         """Set available images (needed for video scrapers)."""
         self._available_fanart = [dict(im) for im in images]
         super().setAvailableFanart(images)
@@ -1907,3 +1973,6 @@ class FFPlayable(FFItem):
     def __init__(self, name: str, *, mode: FMode | None = None, **kwargs) -> None:
         assert mode is None or mode == FMode.Playable
         super().__init__(name, mode=FMode.Playable)
+
+
+atexit.register(FFItem._destroy_all_items)

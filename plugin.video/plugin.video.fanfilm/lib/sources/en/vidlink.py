@@ -9,6 +9,7 @@ Dystrybuowane na licencji MIT <https://mit-license.org>
 from __future__ import annotations
 
 import time
+import os
 import struct
 import base64
 from urllib.parse import urlencode, parse_qs

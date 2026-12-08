@@ -31,6 +31,7 @@ class source:
         self.base_url = 'https://ninateka.pl'
         self.api_url = self.base_url + '/api/'
         self.platform = 'BROWSER'
+        self.session = requests.Session()
 
     # ── public api ─────────────────────────────────────────────────────────
 
@@ -46,65 +47,77 @@ class source:
 
         try:
             fflog(f'query: {params["keyword"]!r}')
-            response = requests.get(search_url, headers=self._make_headers(), params=params)
+            response = self.session.get(search_url, headers=self._make_headers(), params=params)
             if response.status_code != 200:
                 return []
 
             results = response.json().get('items', [])
             fflog(f'search: {len(results)} results')
 
+            norm_localtitle = cleantitle.normalize(localtitle).lower()
+            search_year = int(year)
+
             sources = []
             for item in results:
                 if item.get('type') != 'VOD':
                     continue
 
-                normalized_item_title = cleantitle.normalize(item['title'])
-                item_year = int(item.get('year', 0))
-                search_year = int(year)
+                normalized_item_title = cleantitle.normalize(item['title']).lower()
+                if norm_localtitle not in normalized_item_title:
+                    continue
 
-                if cleantitle.normalize(localtitle) in normalized_item_title and abs(item_year - search_year) <= 1:
-                    # fflog(f"match: {item['title']} ({item.get('year', '')})")
+                eid = item['id']
 
-                    is_audiodescription = 'audiodeskrypcja' in item['title'].lower()
+                # search results no longer carry 'year' / 'tenant' -> fetch year from product detail
+                detail_response = self.session.get(
+                    self.api_url + f'products/{eid}', headers=self._make_headers(), params=self._make_params()
+                )
+                item_year = 0
+                if detail_response.status_code == 200:
+                    item_year = int(detail_response.json().get('year', 0) or 0)
+                if item_year and abs(item_year - search_year) > 1:
+                    continue
 
-                    eid = item['id']
-                    tenant = item['tenant']['uid']
-                    play_url = self.api_url + f'products/{eid}/videos/playlist'
-                    playlist_params = {
-                        'videoType': 'MOVIE',
-                        'platform': self.platform,
-                        'tenant': tenant
+                # fflog(f"match: {item['title']} ({item_year})")
+                is_audiodescription = 'audiodeskrypcja' in item['title'].lower()
+
+                play_url = self.api_url + f'products/{eid}/videos/playlist'
+                playlist_params = {
+                    'videoType': 'MOVIE',
+                    'platform': self.platform,
+                }
+                playlist_response = self.session.get(play_url, headers=self._make_headers(), params=playlist_params)
+                if playlist_response.status_code != 200:
+                    continue
+
+                playlist_data = playlist_response.json()
+                dash_streams = (playlist_data.get('sources') or {}).get('DASH') or []
+                for stream in dash_streams:
+                    stream_url = stream['src']
+                    if stream_url.startswith('//'):
+                        stream_url = 'https:' + stream_url
+
+                    quality = get_quality_from_filename(stream_url) or 'SD'
+
+                    info = 'Lektor'
+                    if is_audiodescription:
+                        info += ' - Audiodeskrypcja'
+
+                    source_info = {
+                        'source': 'Ninateka',
+                        'quality': quality,
+                        'language': 'pl',
+                        'url': f"DRMFF|{eid}",
+                        'info': info,
+                        'info2': '',
+                        'direct': False,  # needs resolving
+                        'debridonly': False
                     }
-                    playlist_response = requests.get(play_url, headers=self._make_headers(), params=playlist_params)
-                    if playlist_response.status_code == 200:
-                        playlist_data = playlist_response.json()
-                        if 'sources' in playlist_data and 'DASH' in playlist_data['sources'] and playlist_data['sources']['DASH']:
-                            for stream in playlist_data['sources']['DASH']:
-                                stream_url = stream['src']
-                                if stream_url.startswith('//'):
-                                    stream_url = 'https:' + stream_url
-
-                                quality = get_quality_from_filename(stream_url) or 'SD'
-
-                                info = 'Lektor'
-                                if is_audiodescription:
-                                    info += ' - Audiodeskrypcja'
-
-                                source_info = {
-                                    'source': 'Ninateka',
-                                    'quality': quality,
-                                    'language': 'pl',
-                                    'url': f"DRMFF|{item['id']}|{item['tenant']['uid']}",
-                                    'info': info,
-                                    'info2': '',
-                                    'direct': False,  # needs resolving
-                                    'debridonly': False
-                                }
-                                sources.append(source_info)
+                    sources.append(source_info)
             fflog(f'sources: {len(sources)}')
             return sources
         except Exception as e:
-            # fflog(f"exception during search: {e}")
+            fflog(f'exception during search: {e}')
             return []
 
     def sources(self, url: Optional[list[SourceItem]], hostDict: List[str], hostprDict: List[str]) -> 'List[SourceItem]':
@@ -114,16 +127,15 @@ class source:
         # fflog(f"resolving url: {url}")
         if url.startswith('DRMFF|'):
             try:
-                _, eid, tenant = url.split('|')
+                eid = url.split('|')[1]
 
                 play_url = self.api_url + f'products/{eid}/videos/playlist'
                 params = {
                     'videoType': 'MOVIE',
                     'platform': self.platform,
-                    'tenant': tenant
                 }
 
-                response = requests.get(play_url, headers=self._make_headers(), params=params)
+                response = self.session.get(play_url, headers=self._make_headers(), params=params)
                 if response.status_code != 200:
                     fflog(f"resolve: request failed, status {response.status_code}")
                     return None

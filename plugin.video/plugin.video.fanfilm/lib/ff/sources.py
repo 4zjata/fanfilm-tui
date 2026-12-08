@@ -26,7 +26,6 @@ import sys
 from time import monotonic
 from contextlib import suppress, contextmanager
 from threading import Lock, Event
-from ast import literal_eval
 from enum import Enum, IntEnum
 from html import unescape
 from pathlib import Path
@@ -54,11 +53,12 @@ from . import player
 from .db import state
 from .db.search import sources_edit_db
 from .threads import ThreadCanceled
-from ..sources import SourceItem, SourceMeta, Source, scan_source_modules, clear_source_modules
+from ..sources import SourceItem, SourceMeta, Source, scan_source_modules, clear_source_modules, source_load_errors
 from .scrape_report import ProviderReport
 from .log_utils import fflog, fflog_exc, log
 from .workers import Thread
 from .settings import settings
+from .utils import literal_eval  # thread-safe (py3.11 gh-106905)
 from .kotools import xsleep
 from .. import FAKE
 from ..kolang import L
@@ -650,7 +650,7 @@ class sources:
 
         source_mods: Iterable[SourceModule] = self.source_mods
         srcmod: SourceModule
-        genres: Set[str]
+        genres: Set[str] = set(ffitem.vtag.getGenres() or ())
         log_source_mods('start')
         for srcmod in source_mods:
             srcmod.provider.canceled = False
@@ -706,6 +706,9 @@ class sources:
         # Seed per-provider reports so the TUI / health harness see every provider
         # that was actually run (statuses filled in as each provider finishes).
         self.provider_reports = {srcmod.name: ProviderReport(srcmod.name) for srcmod in source_mods}
+        for name, error in source_load_errors().items():
+            provider_name = name.rsplit('.', 1)[-1]
+            self.provider_reports[provider_name] = ProviderReport(provider_name, status='error', error=error)
 
         # pozyskiwanie źródeł (linków) od providerów (w wątkach)
         threads: dict[Thread, SourceModule] = {}
@@ -1096,7 +1099,7 @@ class sources:
             self.provider_reports[name] = report
         if error is not None:
             report.set_error(error)
-        elif status is not None:
+        elif status is not None and report.status != 'error':
             report.status = status
         if n_sources is not None:
             report.n_sources = n_sources
@@ -1700,7 +1703,11 @@ class sources:
         quality_order = {key: i for i, key in enumerate(my_quality_order)}
 
         # muszą być wszystkie możliwości wypisane jakie chcemy obsługiwać
+        # (nieznany język/jakość od providera - np. kod spoza listy - ląduje na
+        # końcu zamiast wywalać całe sortowanie KeyError-em)
         language_order = {key: i for i, key in enumerate(const.sources.language_order)}
+        unknown_language_order = len(language_order)
+        unknown_quality_order = len(my_quality_order)
 
         priority = self.language_type_priority
 
@@ -1761,8 +1768,8 @@ class sources:
                 self.sources,
                 key=lambda d: (
                     order(d),
-                    language_order[d["language"]],
-                    quality_order[d["quality"]],
+                    language_order.get(d["language"], unknown_language_order),
+                    quality_order.get(d["quality"], unknown_quality_order),
                     d["provider"],  # provider (serwis internetowy www)
                     normalize_language_type(d.get("info", "")),
                     order_size(d),
@@ -1774,8 +1781,8 @@ class sources:
                 self.sources,
                 key=lambda d: (
                     order(d),
-                    language_order[d["language"]],
-                    quality_order[d["quality"]],
+                    language_order.get(d["language"], unknown_language_order),
+                    quality_order.get(d["quality"], unknown_quality_order),
                     d["hosting"],  # hosting (serwer, hosting)
                     normalize_language_type(d.get("info", "")),
                     order_size(d),
@@ -2294,7 +2301,7 @@ class sources:
             if "://" not in str(url) and not local:
                 # if provider in ('netflix', 'external'):
                 #    return url
-                raise ValueError(f'Invlaid URL {url!r} in provider {provider!r}')
+                raise ValueError(f'Invalid URL {url!r} in provider {provider!r}')
 
             if not local:
                 url = url[8:] if url.startswith("stack:") else url
@@ -2309,7 +2316,10 @@ class sources:
                         part = debrid.resolver(part, d)
 
                     elif not direct:
-                        if resolveurl is None:
+                        from ..resolvers import resolve_local
+                        if const.sources.local_resolvers and (resolved := resolve_local(u)):
+                            part = resolved
+                        elif resolveurl is None:
                             fflog.warning('resolveurl module not available')
                         else:
                             hmf = resolveurl.HostedMediaFile(url=u, include_disabled=True, include_universal=False)
@@ -2589,6 +2599,13 @@ class sources:
                 self.host_list = list(dict.fromkeys(domain.lower()
                                                     for cls in host_list
                                                     for domain in cls.domains if domain != '*'))
+            except Exception:
+                fflog_exc()
+
+        if const.sources.local_resolvers:
+            try:
+                from ..resolvers import get_local_domains
+                self.host_list = list(dict.fromkeys([*self.host_list, *get_local_domains()]))
             except Exception:
                 fflog_exc()
 

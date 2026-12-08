@@ -55,7 +55,7 @@ from typing_extensions import Literal, Self, TypeIs, Generic, get_args as get_ty
 from attrs import frozen, field
 from frozendict import frozendict
 from lib.ff.dir_defs import DirItemSource, CodeId
-from lib.kolang import L  # noqa: 401
+from lib.kolang import L  # noqa: F401
 if TYPE_CHECKING:
     from typing_extensions import TypeAlias, ClassVar
     from datetime import timedelta
@@ -579,6 +579,8 @@ class StrmFilename(Enum):
     TITLE = 'title'
     # A full file name with the year (FF3 default). Example: My Brilliant Friend (2018) S01E07.strm
     TITLE_YEAR = 'title_year'
+    # No title, Kodi only needs SxxEyy to scrape an episode. Example: S01E07.strm
+    BARE = 'bare'
 
 
 #: Supported scrobble services.
@@ -1667,6 +1669,7 @@ class const:
         @constdef
         class auth:
             auto: bool
+            service_timeout: float
 
             @constdef
             class qrcode:
@@ -1705,6 +1708,7 @@ class const:
         franchise_names_sep: str
         language_order: Sequence[str]
         info_details: InfoDetails | str | None
+        local_resolvers: bool
 
         @constdef
         class translations:
@@ -1731,14 +1735,13 @@ class const:
 
         @constdef
         class xtb7:
-            dot_before_season: bool
-            space_before_season: bool
+            episode_separators: tuple[str, ...]
             max_show_search_queries: int
             similarity_check: bool
             similarity_threshold: float
             title_replacements: dict[str, str]
             debug: bool
-            parallel_sessions: bool
+            search_sessions: int
 
         @constdef
         class premium:
@@ -1780,6 +1783,10 @@ class const:
             sync_wait: bool
             chunk_size: int
             chunk_sleep: float
+
+        @constdef
+        class picker:
+            show_trakt_watchlist: bool
 
     # ----- Dialogues -----
     @constdef
@@ -1889,6 +1896,12 @@ class const:
         class gui:
             xml_output_filename: str
             set_xml_value_lag: float
+
+        @constdef
+        class notify:
+            debounce: float
+            max_wait: float
+            queue_gap: float
 
 
 # ----------------------------------------------------------------------------- #

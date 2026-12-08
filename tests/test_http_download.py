@@ -31,6 +31,7 @@ class _Handler(BaseHTTPRequestHandler):
     drop_after = 300_000    # bytes served before a "drop" closes the socket
     drop_first_n = 1        # how many requests drop before behaving
     _req_count = 0
+    _ranges = []
     _lock = threading.Lock()
 
     def log_message(self, *a):
@@ -51,6 +52,7 @@ class _Handler(BaseHTTPRequestHandler):
         with cls._lock:
             cls._req_count += 1
             n = cls._req_count
+            cls._ranges.append(self.headers.get("Range"))
 
         if self.mode == "expired":
             self.send_response(403)
@@ -59,7 +61,7 @@ class _Handler(BaseHTTPRequestHandler):
 
         rng = self._range()
 
-        if self.mode == "norange":
+        if self.mode == "norange" or (self.mode == "range_then_norange" and rng != (0, 0)):
             # ignore Range entirely — always 200 full body
             self.send_response(200)
             self.send_header("Content-Length", str(len(BODY)))
@@ -78,11 +80,16 @@ class _Handler(BaseHTTPRequestHandler):
         chunk = BODY[start:end + 1]
         if rng:
             self.send_response(206)
-            self.send_header("Content-Range", f"bytes {start}-{end}/{len(BODY)}")
+            advertised_start = start + 1 if self.mode == "wrong_range" and rng != (0, 0) else start
+            self.send_header("Content-Range", f"bytes {advertised_start}-{end}/{len(BODY)}")
         else:
             self.send_response(200)
-        self.send_header("Content-Length", str(len(chunk)))
+        empty = self.mode == "empty_range" and rng != (0, 0)
+        self.send_header("Content-Length", "0" if empty else str(len(chunk)))
         self.end_headers()
+
+        if empty:
+            return
 
         if self.mode == "drop" and n <= self.drop_first_n:
             # write part then slam the connection
@@ -93,17 +100,23 @@ class _Handler(BaseHTTPRequestHandler):
                 pass
             return
 
-        self.wfile.write(chunk)
+        try:
+            self.wfile.write(chunk)
+        except (BrokenPipeError, ConnectionResetError):
+            # Cancellation/range fallback intentionally closes some clients.
+            pass
 
 
 @pytest.fixture
 def server():
     _Handler._req_count = 0
+    _Handler._ranges = []
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), _Handler)
     t = threading.Thread(target=httpd.serve_forever, daemon=True)
     t.start()
     yield f"http://127.0.0.1:{httpd.server_address[1]}/file"
     httpd.shutdown()
+    httpd.server_close()
 
 
 def _fast_cfg(**kw):
@@ -131,11 +144,12 @@ def test_resume_after_mid_drop(server, tmp_path):
     _Handler.drop_after = 400_000
     _Handler.drop_first_n = 2  # first two requests drop, then succeed
     dest = tmp_path / "out.bin"
-    eng = HttpDownloadEngine(server, str(dest), {}, len(BODY), config=_fast_cfg(max_retries=10))
+    eng = HttpDownloadEngine(server, str(dest), {}, len(BODY), config=_fast_cfg(max_retries=10, chunk_size=64 * 1024))
     res = eng.run()
     assert res.status == "finished", res.error
     assert _sha(str(dest)) == BODY_SHA
     assert res.attempts >= 3  # retried past the drops
+    assert any(r and int(r.split("=")[1].split("-")[0]) > 0 for r in _Handler._ranges), "must resume bytes already written"
 
 
 def test_permanent_drop_gives_broken(server, tmp_path):
@@ -244,3 +258,85 @@ def test_segmented_download(server, tmp_path):
     res = eng.run_segmented()
     assert res.status == "finished", res.error
     assert _sha(str(dest)) == BODY_SHA
+
+
+def _segmented_cfg(**kwargs):
+    return DownloadConfig(backoff_base=0, backoff_cap=0, segments=4,
+                          segment_min_size=1024, chunk_size=64 * 1024, **kwargs)
+
+
+def test_range_support_disappears_without_corrupting_file(server, tmp_path):
+    _Handler.mode = "range_then_norange"
+    dest = tmp_path / "out.bin"
+    result = HttpDownloadEngine(server, str(dest), {}, config=_segmented_cfg()).run_segmented()
+    assert result.status == "finished", result.error
+    assert _sha(dest) == BODY_SHA
+
+
+def test_invalid_range_cannot_be_appended_to_partial_file(server, tmp_path):
+    _Handler.mode = "wrong_range"
+    dest = tmp_path / "out.bin"
+    dest.write_bytes(BODY[:500_000])
+    result = HttpDownloadEngine(server, str(dest), {}, len(BODY), config=_fast_cfg()).run()
+    assert result.status == "broken"
+    assert dest.read_bytes() == BODY[:500_000]
+
+
+def test_worker_failure_never_reports_finished(server, tmp_path, monkeypatch):
+    _Handler.mode = "range"
+    dest = tmp_path / "out.bin"
+    engine = HttpDownloadEngine(server, str(dest), {}, config=_segmented_cfg())
+    make_session = engine._make_session
+
+    def fail_worker():
+        if threading.current_thread() is not threading.main_thread():
+            raise OSError(errno.ENOSPC, "No space left on device")
+        return make_session()
+
+    monkeypatch.setattr(engine, "_make_session", fail_worker)
+    result = engine.run_segmented()
+    assert result.status == "broken"
+    assert result.bytes_done == 0
+    assert "OSError" in result.error
+
+
+def test_empty_segment_is_bounded(server, tmp_path):
+    _Handler.mode = "empty_range"
+    dest = tmp_path / "out.bin"
+    result = HttpDownloadEngine(server, str(dest), {}, config=_segmented_cfg(max_retries=2)).run_segmented()
+    assert result.status == "broken"
+    assert result.bytes_done == 0
+    assert _Handler._req_count <= 13
+
+
+def test_segmented_cancel_and_resume_preserves_ranges(server, tmp_path):
+    _Handler.mode = "range"
+    dest = tmp_path / "out.bin"
+    state = {"cancel": False}
+
+    def progress(done, total, speed):
+        state["cancel"] = done > 0
+
+    first = HttpDownloadEngine(server, str(dest), {}, progress_cb=progress,
+                               cancel_cb=lambda: state["cancel"], config=_segmented_cfg()).run_segmented()
+    assert first.status == "stopped"
+    assert 0 < first.bytes_done < len(BODY)
+    marker = dest.with_name(dest.name + ".segments.json")
+    assert marker.exists()
+    before = len(_Handler._ranges)
+    second = HttpDownloadEngine(server, str(dest), {}, config=_segmented_cfg()).run_segmented()
+    assert second.status == "finished", second.error
+    assert _sha(dest) == BODY_SHA
+    assert not marker.exists()
+    starts = {i * (len(BODY) // 4) for i in range(4)}
+    assert any(r and int(r.split("=")[1].split("-")[0]) not in starts
+               for r in _Handler._ranges[before:] if r != "bytes=0-0")
+
+
+def test_completed_file_does_not_request_out_of_bounds_range(server, tmp_path):
+    _Handler.mode = "range"
+    dest = tmp_path / "out.bin"
+    dest.write_bytes(BODY)
+    result = HttpDownloadEngine(server, str(dest), {}, len(BODY), config=_fast_cfg()).run()
+    assert result.status == "finished"
+    assert _Handler._req_count == 0

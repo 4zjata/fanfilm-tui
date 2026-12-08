@@ -42,7 +42,22 @@ from cdefs import InfoDetails
 from const import const
 if TYPE_CHECKING:
     from types import EllipsisType
+    from typing import Collection
+    from argparse import ArgumentParser
+    from concurrent.futures import Future
+    from ..defs import MainMediaType, IdService, AllIdsDict
     from .dir_defs import CodeId
+
+
+#: Supported media types and their supported directly ID in services.
+SERVICE_MEDIA_ID: dict[RefType, set[IdService]] = {
+    'movie': {'tmdb', 'imdb', 'tvdb'},
+    'show': {'tmdb', 'imdb', 'tvdb'},
+    'season': {'tvdb'},
+    'episode': {'imdb', 'tvdb'},
+    'person': {'tmdb', 'imdb'},
+    'collection': {'tmdb'},
+}
 
 
 def tmdb_locale() -> str:
@@ -489,7 +504,8 @@ class InfoProvider:
         vtag.setRatings({'tmdb': (item.get('vote_average', 0.0), item.get('vote_count', 0))}, 'tmdb')
 
         # keywords
-        ff.keywords = {it['name']: it['id'] for it in next(iter(item.get('keywords', {}).values()), ())}
+        keywords_response = item.get('keywords') or {}
+        ff.keywords = {it['name']: it['id'] for it in (keywords_response.get('keywords') or keywords_response.get('results') or ())}
 
         # episode groups (show only)
         if episode_groups := item.get('episode_groups', {}):
@@ -1766,8 +1782,14 @@ class InfoProvider:
             # Get data from TMDB for all missing info at once.
             data = self.tmdb.get_skel_en_media(missing, options=options)
             if data:
-                # Parse data and create items.
-                new_items = [self.parse_tmdb_skel_item(d, locale=locale, options=options) for d in data.values()]
+                # Parse data and create items. A single broken/missing TMDB entry must not
+                # discard all the other (valid) items fetched together in this batch.
+                new_items: list[FFItem] = []
+                for d in data.values():
+                    try:
+                        new_items.append(self.parse_tmdb_skel_item(d, locale=locale, options=options))
+                    except ValueError as exc:
+                        fflog(f'Skipping broken TMDB item: {exc}')
                 # Save new items in he cache.
                 # if const.core.info.save_cache:
                 #     set_media_info([self.item_to_row(item) for item in new_items if item])

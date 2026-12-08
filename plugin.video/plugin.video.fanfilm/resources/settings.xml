@@ -1,3 +1,4 @@
+<?xml version='1.0' encoding='utf-8'?>
 <settings version="1">
     <section id="plugin.video.fanfilm">
         <!-- Ogolne -->
@@ -13,9 +14,11 @@
                     <constraints>
                         <options>
                             <!-- L[label](32332, 'Dialog') -->
-                            <option label="32332">0</option> <!-- okno -->
+                            <option label="32332">0</option>
+                            <!-- okno -->
                             <!-- L[label](32334, 'Auto Play') -->
-                            <option label="32334">2</option> <!-- auto -->
+                            <option label="32334">2</option>
+                            <!-- auto -->
                         </options>
                     </constraints>
                     <control type="list" format="string">
@@ -27,37 +30,37 @@
                 <setting id="auto.select.next.item.to.play" type="boolean" label="32668" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30268, 'Run FanFilm on Kodi startup') -->
                 <setting id="ff.autostart" type="boolean" label="30268" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30326, 'Use InputStream Adaptive to play m3u8 links') -->
                 <setting id="isa.enabled" type="boolean" label="30326" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30510, 'Show anime category in main menu') -->
                 <setting id="anime_folder" type="boolean" label="30510" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30535, 'Show next page item in widgets') -->
                 <setting id="widgets_nextpage" type="boolean" label="30535" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30556, 'Get user ratings') -->
                 <setting id="get_user_ratings" type="boolean" label="30556" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Menu kontekstowe -->
@@ -67,25 +70,25 @@
                 <setting id="cm.details" type="boolean" label="30228" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30233, 'Custom search') -->
                 <setting id="cm.custom_search" type="boolean" label="30233" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30130, 'Movie Collection') -->
                 <setting id="cm.movie_collection" type="boolean" label="30130" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30132, 'Similar') -->
                 <setting id="cm.similar" type="boolean" label="30132" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30335, 'Set rating') -->
                 <setting id="cm.rate" type="boolean" label="30335" help="">
@@ -100,7 +103,7 @@
                             </or>
                         </dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Akcje po obejrzeniu -->
@@ -119,7 +122,7 @@
                             </or>
                         </dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30339, 'Rate episode') -->
                 <setting id="rate_after_watch.show" type="boolean" label="30339" help="">
@@ -134,13 +137,13 @@
                             </or>
                         </dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Up Next -->
-            <!-- L[label](30532, 'Up Next') -->
-            <group id="4" label="30532">
-                <!-- L[label](30621, 'Install Up Next add-on') -->
+            <!-- L[label](30622, 'Up Next') -->
+            <group id="4" label="30622">
+                <!-- L[label](30623, 'Install Up Next add-on') -->
                 <setting id="upnext.install" type="action" label="30621">
                     <level>0</level>
                     <data>InstallAddon(service.upnext)</data>
@@ -153,11 +156,11 @@
                         <close>true</close>
                     </control>
                 </setting>
-                <!-- L[label](30622, 'Enable Up Next integration') -->
+                <!-- L[label](30624, 'Enable Up Next integration') -->
                 <setting id="upnext.enabled" type="boolean" label="30622" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                     <dependencies>
                         <dependency type="visible">
                             <condition on="property" name="InfoBool">System.HasAddon(service.upnext)</condition>
@@ -167,7 +170,7 @@
                         </dependency>
                     </dependencies>
                 </setting>
-                <!-- L[label](30623, 'Open Up Next add-on settings') -->
+                <!-- L[label](30625, 'Open Up Next add-on settings') -->
                 <setting id="upnext.settings" type="action" label="30623">
                     <level>0</level>
                     <data>Addon.OpenSettings(service.upnext)</data>
@@ -283,7 +286,7 @@
                 <setting id="show.progressbar" type="boolean" label="30234" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Grafiki -->
@@ -303,7 +306,7 @@
                             <option label="32707">2</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](32708, 'Graphics depends on') -->
                 <setting id="image.sort_by" type="integer" label="32708" help="">
@@ -317,13 +320,13 @@
                             <option label="32710">1</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](32318, 'Enable Fanart') -->
                 <setting id="fanart" type="boolean" label="32318" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Filmy -->
@@ -343,7 +346,7 @@
                             <option label="30238">2</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](32716, 'Minimum number of user votes') -->
                 <setting id="tmdbmovie.vote" type="integer" label="32716" help="">
@@ -362,7 +365,7 @@
                 <setting id="hidecinema" type="boolean" label="32571" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32634, 'Months to Rollback for Hide in Cinema') -->
                 <setting id="hidecinema.rollback" type="integer" label="32634" help="">
@@ -398,7 +401,7 @@
                             <option label="30238">2</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](32716, 'Minimum number of user votes') -->
                 <setting id="tmdbtv.vote" type="integer" label="32716" help="">
@@ -427,7 +430,7 @@
                             <option label="32831">2</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](30120, 'Display style for season name') -->
                 <setting id="tvshow.season_label" type="integer" label="30120" help="">
@@ -443,13 +446,13 @@
                             <option label="30205">2</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](32570, 'Show unaired seasons/episodes') -->
                 <setting id="showunaired" type="boolean" label="32570" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Seriale Popularne -->
@@ -472,13 +475,13 @@
                 <setting id="withoutAnime" type="boolean" label="32819" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32820, 'Hide old tv shows') -->
                 <setting id="hideoldshows" type="boolean" label="32820" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32821, 'Hide older than ... years') -->
                 <setting id="hideoldshows.rollback" type="integer" label="32821" help="" parent="hideoldshows">
@@ -523,7 +526,7 @@
                 <!-- L[label](32360, 'Providers Language') -->
                 <setting id="providers.lang" type="string" label="32360" help="">
                     <level>0</level>
-                    <default>Polish</default>
+                    <default>Polish+English</default>
                     <constraints>
                         <options>
                             <!-- L[label](32845, 'Polish') -->
@@ -545,7 +548,7 @@
                     <level>0</level>
                     <default>30</default>
                     <constraints>
-                        <minimum>10</minimum>
+                        <minimum>5</minimum>
                         <step>1</step>
                         <maximum>200</maximum>
                     </constraints>
@@ -700,13 +703,13 @@
                 <setting id="sources.extrainfo" type="boolean" label="32587" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32670, 'Show source file name') -->
                 <setting id="sources.filename_in_2nd_line" type="boolean" label="32670" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Filtr zrodel -->
@@ -728,7 +731,7 @@
                             <option label="32721">3</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](30209, 'Min quality') -->
                 <setting id="hosts.quality.min" type="integer" label="30209" help="">
@@ -746,7 +749,7 @@
                             <option label="32721">3</option>
                         </options>
                     </constraints>
-                    <control type="spinner" format="string"/>
+                    <control type="spinner" format="string" />
                 </setting>
                 <!-- L[label](30210, 'Max file size in GB') -->
                 <setting id="source.size.max" type="integer" label="30210" help="">
@@ -801,61 +804,61 @@
                 <setting id="source.premium.no_transfer" label="30489" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32823, "Don't show sources with subtitles") -->
                 <setting id="SUBTITLES.disallowed" label="32823" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30354, "Don't show sources with AI lector") -->
                 <setting id="LEKTORAI.disallowed" label="30354" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30245, 'Allow HDR format') -->
                 <setting id="HDR.allowed" label="30245" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30248, 'Allow DV format') -->
                 <setting id="DV.allowed" label="30248" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30247, 'Allow AV1 codec') -->
                 <setting id="AV1.allowed" label="30247" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30249, 'Allow HEVC codec') -->
                 <setting id="HEVC.allowed" label="30249" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30246, 'Allow 3D format') -->
                 <setting id="F3D.allowed" label="30246" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30589, 'Include AVI sources') -->
                 <setting id="AVI.allowed" label="30589" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32729, 'Reject CAM quality') -->
                 <setting id="CAM.disallowed" label="32729" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30208, 'also HDTS quality') -->
                 <setting id="HDTS.disallowed" label="30208" type="boolean" help="" parent="CAM.disallowed">
@@ -864,27 +867,27 @@
                     <dependencies>
                         <dependency type="enable" setting="CAM.disallowed">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30206, 'Try to reject sound recorded from cinema') -->
                 <setting id="MD.sound.disallowed" label="30206" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32363, 'HEVC') -->
                 <setting id="HEVC" label="32363" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
                     <visible>false</visible>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32614, 'Debrid sources only') -->
                 <setting id="debrid.only" label="32614" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
                     <visible>false</visible>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
         </category>
@@ -898,31 +901,31 @@
                 <setting id="provider.alefilmy" label="30609" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30374, 'Adapter.pl') -->
                 <setting id="provider.adapterpl" label="30374" type="boolean" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30508, 'Bajeczki24') -->
                 <setting id="provider.bajeczki24" label="30508" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32732, 'CDAPL') -->
                 <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
                 <setting id="provider.cda" label="32732" type="boolean" help="32797">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32651, 'E-mail (login)') -->
                 <setting id="cda.username" type="string" label="32651" help="" parent="provider.cda">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -938,7 +941,7 @@
                 <!-- L[label](32648, 'Password') -->
                 <setting id="cda.password" type="string" label="32648" help="" parent="provider.cda">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -959,8 +962,8 @@
                         <dependency type="visible">
                             <and>
                                 <condition setting="provider.cda">true</condition>
-                                <condition operator="!is" setting="cda.username"/>
-                                <condition operator="!is" setting="cda.password"/>
+                                <condition operator="!is" setting="cda.username" />
+                                <condition operator="!is" setting="cda.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -981,8 +984,8 @@
                         <dependency type="visible">
                             <and>
                                 <condition setting="provider.cda">true</condition>
-                                <condition operator="!is" setting="cda.username"/>
-                                <condition operator="!is" setting="cda.password"/>
+                                <condition operator="!is" setting="cda.username" />
+                                <condition operator="!is" setting="cda.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -995,12 +998,12 @@
                 <setting id="provider.cdahd" label="30496" type="boolean" help="32797">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30459, 'CF Cookie') -->
                 <setting id="cdahd.cookies_cf" label="30459" help="" type="string" parent="provider.cdahd">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1015,7 +1018,7 @@
                 <!-- L[label](30353, 'User agent') -->
                 <setting id="cdahd.user_agent" label="30353" help="" type="string" parent="provider.cdahd">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1027,89 +1030,28 @@
                         <heading>30353</heading>
                     </control>
                 </setting>
-                <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
                 <!-- L[label](30578, 'Dramaclub24') -->
-                <setting id="provider.dramaclub24" label="30578" type="boolean" help="32797">
+                <setting id="provider.dramaclub24" label="30578" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32735, 'Ekinotv') -->
                 <setting id="provider.ekino" label="32735" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30601, 'Domain') -->
-                <setting id="ekino.domain" label="30601" help="" type="string" parent="provider.ekino">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.ekino">true</dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30461, 'on disk: {fsize}, on server: {content}.\n\nDo you want to continue?') -->
-                        <heading>30461</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30602, 'PHPSESSID') -->
-                <setting id="ekino.phpsessid" label="30602" help="" type="string" parent="provider.ekino">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.ekino">true</dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30459, 'CF Cookie') -->
-                        <heading>30459</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30603, 'o_autenticate') -->
-                <setting id="ekino.cookies_auth" label="30603" help="" type="string" parent="provider.ekino">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.ekino">true</dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30459, 'CF Cookie') -->
-                        <heading>30459</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30353, 'User agent') -->
-                <setting id="ekino.user_agent" label="30353" help="" type="string" parent="provider.ekino">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.ekino">true</dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30353, 'User agent') -->
-                        <heading>30353</heading>
-                    </control>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32736, 'Filman') -->
                 <setting id="provider.filman" label="32736" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="filman.username" label="32647" help="" type="string" parent="provider.filman">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1124,7 +1066,7 @@
                 <!-- L[label](32648, 'Password') -->
                 <setting id="filman.password" label="32648" help="" type="string" parent="provider.filman">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1137,14 +1079,14 @@
                         <hidden>true</hidden>
                     </control>
                 </setting>
-                <!-- L[label](30619, 'Filman premium') -->
+                <!-- L[label](30619, 'Premium premium') -->
                 <setting id="filman.premium" label="30619" help="" type="boolean" parent="provider.filman">
                     <level>0</level>
                     <default>false</default>
                     <dependencies>
                         <dependency type="visible" setting="provider.filman">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
                 <setting id="filman.color.identify2" label="32649" help="" type="string" parent="provider.filman">
@@ -1155,8 +1097,8 @@
                             <and>
                                 <condition setting="provider.filman">true</condition>
                                 <condition setting="filman.premium">true</condition>
-                                <condition operator="!is" setting="filman.username"/>
-                                <condition operator="!is" setting="filman.password"/>
+                                <condition operator="!is" setting="filman.username" />
+                                <condition operator="!is" setting="filman.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -1178,8 +1120,8 @@
                             <and>
                                 <condition setting="provider.filman">true</condition>
                                 <condition setting="filman.premium">true</condition>
-                                <condition operator="!is" setting="filman.username"/>
-                                <condition operator="!is" setting="filman.password"/>
+                                <condition operator="!is" setting="filman.username" />
+                                <condition operator="!is" setting="filman.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -1191,18 +1133,18 @@
                 <setting id="provider.filmoteka" label="30507" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30300, 'Filmyonline.cc') -->
                 <setting id="provider.filmyonline" label="30300" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30459, 'CF Cookie') -->
                 <setting id="filmyonline.cookies_cf" label="30459" help="" type="string" parent="provider.filmyonline">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1217,7 +1159,7 @@
                 <!-- L[label](30353, 'User agent') -->
                 <setting id="filmyonline.user_agent" label="30353" help="" type="string" parent="provider.filmyonline">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1233,96 +1175,78 @@
                 <setting id="provider.kinoswiatvod" label="30610" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30601, 'MaxVOD.tv') -->
+                <setting id="provider.maxvod" label="30601" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30494, 'Ninateka') -->
                 <setting id="provider.ninateka" label="30494" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30299, 'Obejrzyj.to') -->
                 <setting id="provider.obejrzyjto" label="30299" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30459, 'CF Cookie') -->
-                <setting id="obejrzyj.cookies_cf" label="30459" help="" type="string" parent="provider.obejrzyjto">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.obejrzyjto">true</dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30459, 'CF Cookie') -->
-                        <heading>30459</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30353, 'User agent') -->
-                <setting id="obejrzyj.user_agent" label="30353" help="" type="string" parent="provider.obejrzyjto">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.obejrzyjto">true</dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30353, 'User agent') -->
-                        <heading>30353</heading>
-                    </control>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30506, 'Premiumsmart') -->
                 <setting id="provider.premiumsmart" label="30506" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30560, 'Ogladaj.cc') -->
                 <setting id="provider.ogladajcc" label="30560" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30533, 'Stare-kino') -->
                 <setting id="provider.starekino" label="30533" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30598, 'SerialeVIP') -->
+                <setting id="provider.serialevip" label="30598" type="boolean" help="">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30505, 'TVP VOD') -->
                 <setting id="provider.tvpvod" label="30505" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30561, 'Vestroiakr') -->
                 <setting id="provider.vestroiakr" label="30561" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30504, 'VOD.PL') -->
                 <setting id="provider.vodpl" label="30504" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32753, 'Zaluknij.cc') -->
                 <setting id="provider.zaluknijcc" label="32753" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30459, 'CF Cookie') -->
                 <setting id="zaluknij.cookies_cf" label="30459" help="" type="string" parent="provider.zaluknijcc">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1337,7 +1261,7 @@
                 <!-- L[label](30353, 'User agent') -->
                 <setting id="zaluknij.user_agent" label="30353" help="" type="string" parent="provider.zaluknijcc">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1356,7 +1280,7 @@
                 <setting id="provider.ekinopremium" label="30580" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30581, 'Authorization method:') -->
                 <setting id="ekinopremium.premium_mode" type="integer" label="30581" help="" parent="provider.ekinopremium">
@@ -1365,12 +1289,14 @@
                     <constraints>
                         <options>
                             <!-- L[label](30582, 'by addon ekino-tv') -->
-                            <option label="30582">1</option> <!-- wtyczka ekino-->
+                            <option label="30582">1</option>
+                            <!-- wtyczka ekino-->
                             <!-- L[label](30583, 'in FanFilm') -->
-                            <option label="30583">2</option> <!-- ff-->
+                            <option label="30583">2</option>
+                            <!-- ff-->
                         </options>
                     </constraints>
-                     <dependencies>
+                    <dependencies>
                         <dependency type="visible" setting="provider.ekinopremium">true</dependency>
                     </dependencies>
                     <control type="list" format="string">
@@ -1399,7 +1325,7 @@
                 <!-- L[help](30588, 'Required ekino-tv from ekino.pl') -->
                 <setting id="ekinopremium.noaddon" label="30576" help="30588" type="string" parent="ekinopremium.premium_mode">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1439,7 +1365,7 @@
                 <!-- L[label](30577, 'Ekinotv - state') -->
                 <setting id="ekinopremium.pair_status" type="string" label="30577" help="" parent="ekinopremium.action">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1489,7 +1415,7 @@
                 <!-- L[label](30585, 'Ekinotv - secret key') -->
                 <setting id="ekinopremium.client_key" type="string" label="30585" help="" parent="ekinopremium.premium_mode">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -1505,17 +1431,113 @@
                         <heading>30340</heading>
                     </control>
                 </setting>
+                <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
+                <!-- L[label](30294, 'GB7') -->
+                <setting id="provider.gb7" label="30294" help="32797" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32647, 'Login') -->
+                <setting id="gb7.username" label="32647" help="" type="string" parent="provider.gb7">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(32647, 'Login') -->
+                        <heading>32647</heading>
+                    </control>
+                </setting>
+                <!-- L[label](32648, 'Password') -->
+                <!-- L[help](32826, 'Data are not hashed in local database') -->
+                <setting id="gb7.password" label="32648" help="32826" type="string" parent="provider.gb7">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(32648, 'Password') -->
+                        <heading>32648</heading>
+                        <hidden>true</hidden>
+                    </control>
+                </setting>
+                <!-- L[label](32742, 'Automatic use of transfer') -->
+                <setting id="gb7.auto" label="32742" help="" type="boolean" parent="provider.gb7">
+                    <level>0</level>
+                    <default>false</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32749, 'Use Notes on the account to store information about downloaded files') -->
+                <!-- L[help](32825, 'Notepad on account') -->
+                <setting id="gb7.use_web_notebook_for_history" label="32749" help="32825" type="boolean" parent="provider.gb7">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32734, 'List order') -->
+                <setting id="gb7.sort.order" label="32734" help="" type="integer" parent="provider.gb7">
+                    <level>0</level>
+                    <default>0</default>
+                    <constraints>
+                        <minimum>0</minimum>
+                        <step>1</step>
+                        <maximum>10</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="gb7.color.identify2" label="32649" help="" type="string" parent="provider.gb7">
+                    <level>0</level>
+                    <default>00000000</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/gb7)</data>
+                    </control>
+                </setting>
+                <!-- L[label](32650, 'Highlight color for account items') -->
+                <setting id="gb7.library.color.identify2" label="32650" help="" type="string" parent="provider.gb7">
+                    <level>0</level>
+                    <default>00000000</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.gb7">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/gb7.library)</data>
+                    </control>
+                </setting>
                 <!-- L[label](32741, 'Nopremium') -->
                 <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
                 <setting id="provider.nopremium" label="32741" help="32797" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="nopremium.username" label="32647" help="" type="string" parent="provider.nopremium">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1550,7 +1572,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.nopremium">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
                 <setting id="nopremium.color.identify2" label="32649" help="" type="string" parent="provider.nopremium">
@@ -1595,12 +1617,12 @@
                 <setting id="provider.rapideo" label="32744" help="32797" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="rapideo.username" label="32647" help="" type="string" parent="provider.rapideo">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1615,7 +1637,7 @@
                 <!-- L[label](32648, 'Password') -->
                 <setting id="rapideo.password" label="32648" help="" type="string" parent="provider.rapideo">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1635,7 +1657,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.rapideo">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
                 <setting id="rapideo.color.identify2" label="32649" help="" type="string" parent="provider.rapideo">
@@ -1672,7 +1694,7 @@
                         <dependency type="visible" setting="provider.rapideo">true</dependency>
                     </dependencies>
                     <control type="slider" format="integer">
-                    <popup>false</popup>
+                        <popup>false</popup>
                     </control>
                 </setting>
                 <!-- L[label](32747, 'TB7') -->
@@ -1680,12 +1702,12 @@
                 <setting id="provider.tb7" label="32747" help="32797" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="tb7.username" label="32647" help="" type="string" parent="provider.tb7">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1701,7 +1723,7 @@
                 <!-- L[help](32826, 'Data are not hashed in local database') -->
                 <setting id="tb7.password" label="32648" help="32826" type="string" parent="provider.tb7">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1721,7 +1743,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.tb7">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32749, 'Use Notes on the account to store information about downloaded files') -->
                 <!-- L[help](32825, 'Notepad on account') -->
@@ -1731,7 +1753,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.tb7">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32734, 'List order') -->
                 <setting id="tb7.sort.order" label="32734" help="" type="integer" parent="provider.tb7">
@@ -1746,7 +1768,7 @@
                         <dependency type="visible" setting="provider.tb7">true</dependency>
                     </dependencies>
                     <control type="slider" format="integer">
-                    <popup>false</popup>
+                        <popup>false</popup>
                     </control>
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
@@ -1776,12 +1798,12 @@
                 <setting id="provider.twojlimit" label="32746" help="32797" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="twojlimit.username" label="32647" help="" type="string" parent="provider.twojlimit">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1796,7 +1818,7 @@
                 <!-- L[label](32648, 'Password') -->
                 <setting id="twojlimit.password" label="32648" help="" type="string" parent="provider.twojlimit">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1816,7 +1838,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.twojlimit">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
                 <setting id="twojlimit.color.identify2" label="32649" help="" type="string" parent="provider.twojlimit">
@@ -1853,20 +1875,20 @@
                         <dependency type="visible" setting="provider.twojlimit">true</dependency>
                     </dependencies>
                     <control type="slider" format="integer">
-                    <popup>false</popup>
+                        <popup>false</popup>
                     </control>
                 </setting>
                 <!-- L[label](30593, 'Wrzucaj') -->
                 <setting id="provider.wrzucaj" label="30593" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
                 <setting id="wrzucaj.username" label="32647" help="32797" type="string" parent="provider.wrzucaj">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1884,7 +1906,7 @@
                 <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
                 <setting id="wrzucaj.password" label="32648" help="32797" type="string" parent="provider.wrzucaj">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -1907,8 +1929,8 @@
                         <dependency type="visible">
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -1929,8 +1951,8 @@
                         <dependency type="visible">
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -1946,12 +1968,12 @@
                         <dependency type="visible">
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32742, 'Automatic use of transfer') -->
                 <setting id="wrzucaj.2.auto" label="32742" help="" type="boolean" parent="provider.wrzucaj.2">
@@ -1962,12 +1984,12 @@
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
                                 <condition setting="provider.wrzucaj.2">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32734, 'List order') -->
                 <setting id="wrzucaj.2.sort.order" label="32734" help="" type="integer" parent="provider.wrzucaj.2">
@@ -1983,8 +2005,8 @@
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
                                 <condition setting="provider.wrzucaj.2">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -2001,8 +2023,8 @@
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
                                 <condition setting="provider.wrzucaj.2">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -2019,8 +2041,8 @@
                             <and>
                                 <condition setting="provider.wrzucaj">true</condition>
                                 <condition setting="provider.wrzucaj.2">true</condition>
-                                <condition operator="!is" setting="wrzucaj.username"/>
-                                <condition operator="!is" setting="wrzucaj.password"/>
+                                <condition operator="!is" setting="wrzucaj.username" />
+                                <condition operator="!is" setting="wrzucaj.password" />
                             </and>
                         </dependency>
                     </dependencies>
@@ -2033,12 +2055,12 @@
                 <setting id="provider.xt7" label="32750" help="32797" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="xt7.username" label="32647" help="" type="string" parent="provider.xt7">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -2046,14 +2068,14 @@
                         <dependency type="visible" setting="provider.xt7">true</dependency>
                     </dependencies>
                     <control type="edit" format="string">
-                    <!-- L(32647, 'Login') -->
-                    <heading>32647</heading>
+                        <!-- L(32647, 'Login') -->
+                        <heading>32647</heading>
                     </control>
                 </setting>
                 <!-- L[label](32648, 'Password') -->
                 <setting id="xt7.password" label="32648" help="" type="string" parent="provider.xt7">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -2073,7 +2095,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.xt7">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32751, 'Use Notes on the account to store information about downloaded files') -->
                 <setting id="xt7.use_web_notebook_for_history" label="32751" help="" type="boolean" parent="provider.xt7">
@@ -2082,7 +2104,7 @@
                     <dependencies>
                         <dependency type="visible" setting="provider.xt7">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32734, 'List order') -->
                 <setting id="xt7.sort.order" label="32734" help="" type="integer" parent="provider.xt7">
@@ -2097,7 +2119,7 @@
                         <dependency type="visible" setting="provider.xt7">true</dependency>
                     </dependencies>
                     <control type="slider" format="integer">
-                    <popup>false</popup>
+                        <popup>false</popup>
                     </control>
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
@@ -2128,44 +2150,50 @@
                 <!-- L[label](30604, 'Anime Realms') -->
                 <setting id="provider.animerealms" label="30604" type="boolean" help="">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32731, 'AnimeZone') -->
                 <setting id="provider.animezone" label="32731" type="boolean" help="">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30511, 'Desu-online') -->
-                <setting id="provider.desuonline" label="30511" type="boolean" help="">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30512, 'Docchi') -->
                 <setting id="provider.docchi" label="30512" type="boolean" help="">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30513, 'FrixySubs') -->
                 <setting id="provider.frixysubs" label="30513" type="boolean" help="">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30520, 'Lycoris Cafe') -->
+                <setting id="provider.lycoris" label="30520" type="boolean" help="">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30617, 'MioroSubs') -->
+                <setting id="provider.miorosubs" label="30617" type="boolean" help="">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32745, 'Shinden') -->
                 <!-- L[help](32797, 'Required login information (data is not encrypted)') -->
                 <setting id="provider.shinden" label="32745" help="32797" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32647, 'Login') -->
                 <setting id="shinden.username" label="32647" help="" type="string" parent="provider.shinden">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -2180,7 +2208,7 @@
                 <!-- L[label](32648, 'Password') -->
                 <setting id="shinden.password" label="32648" help="" type="string" parent="provider.shinden">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -2203,260 +2231,805 @@
                 <!-- L[label](30557, '2embed') -->
                 <setting id="provider.embed2" label="30557" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30543, '4KHDHub') -->
+                <setting id="provider.fourkhdhub" label="30543" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30618, 'African cinema (YouTube)') -->
                 <setting id="provider.african" label="30618" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30509, 'Archive.org') -->
                 <setting id="provider.archiveorg" label="30509" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30605, 'DahmerMovies') -->
-                <setting id="provider.dahmermovies" label="30605" help="" type="boolean">
+                <setting id="provider.dahmermovies" label="30605" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
-                <!-- L[label](30600, 'FilmLinks4U (Bollywood)') -->
-                <setting id="provider.filmlinks4u" label="30600" help="" type="boolean">
+                <!-- L[label](30459, 'CF Cookie') -->
+                <setting id="dahmer111477.cookies_cf" label="30459" help="" type="string" parent="provider.dahmermovies">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30595, 'Goojara') -->
-                <setting id="provider.goojara" label="30595" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30579, 'Moonflix.com') -->
-                <setting id="provider.moonflix" label="30579" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30606, 'Multivid') -->
-                <setting id="provider.multivid" label="30606" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30590, 'NetMirror') -->
-                <setting id="provider.netmirror" label="30590" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                    <dependencies>
-                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
-                    </dependencies>
-                </setting>
-                <!-- L[label](30649, 't_hash') -->
-                <setting id="netmirror.cookies_t_hash" label="30649" help="" type="string" parent="provider.netmirror">
-                    <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
                     <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="provider.netmirror">true</condition>
-                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
-                            </and>
-                        </dependency>
+                        <dependency type="visible" setting="provider.dahmermovies">true</dependency>
                     </dependencies>
                     <control type="edit" format="string">
-                        <!-- L(30649, 't_hash') -->
-                        <heading>30649</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30616, 't_hash_t') -->
-                <setting id="netmirror.cookies_t_hash_t" label="30616" help="" type="string" parent="provider.netmirror">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="provider.netmirror">true</condition>
-                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30616, 't_hash_t') -->
-                        <heading>30616</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30652, 't_hash_p') -->
-                <setting id="netmirror.cookies_t_hash_p" label="30652" help="" type="string" parent="provider.netmirror">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="provider.netmirror">true</condition>
-                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30652, 't_hash_p') -->
-                        <heading>30652</heading>
-                    </control>
-                </setting>
-                <!-- L[label](30617, 'user_token') -->
-                <setting id="netmirror.cookies_user_token" label="30617" help="" type="string" parent="provider.netmirror">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="provider.netmirror">true</condition>
-                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(30617, 'user_token') -->
-                        <heading>30617</heading>
+                        <!-- L(30459, 'CF Cookie') -->
+                        <heading>30459</heading>
                     </control>
                 </setting>
                 <!-- L[label](30353, 'User agent') -->
-                <setting id="netmirror.user_agent" label="30353" help="" type="string" parent="provider.netmirror">
+                <setting id="dahmer111477.user_agent" label="30353" help="" type="string" parent="provider.dahmermovies">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
                     <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="provider.netmirror">true</condition>
-                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
-                            </and>
-                        </dependency>
+                        <dependency type="visible" setting="provider.dahmermovies">true</dependency>
                     </dependencies>
                     <control type="edit" format="string">
                         <!-- L(30353, 'User agent') -->
                         <heading>30353</heading>
                     </control>
                 </setting>
+                <!-- L[label](30600, 'FilmLinks4U (Bollywood)') -->
+                <setting id="provider.filmlinks4u" label="30600" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30315, 'Filmu') -->
+                <setting id="provider.filmu" label="30315" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30602, 'FluxTV') -->
+                <setting id="provider.fluxtv" label="30602" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30595, 'Goojara') -->
+                <setting id="provider.goojara" label="30595" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30641, 'KissKH') -->
+                <setting id="provider.kisskh" label="30641" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30596, 'Megacloudx') -->
+                <setting id="provider.megacloudx" label="30596" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30579, 'Moonflix.com') -->
+                <setting id="provider.moonflix" label="30579" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30611, 'MovieBox') -->
+                <setting id="provider.moviebox" label="30611" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30606, 'Multivid') -->
+                <setting id="provider.multivid" label="30606" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30590, 'NetMirror') -->
+                <setting id="provider.netmirror" label="30590" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                    <dependencies>
+                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
+                    </dependencies>
+                </setting>
+                <!-- L[label](30603, 'NetMirror OTP code') -->
+                <!-- L[help](30615, 'Get a fresh code from netmirror.gg/tv (valid a few minutes) and paste it here if sources stop working - the site occasionally blocks automatic fetching.') -->
+                <setting id="netmirror.otp_code" type="string" label="30603" help="30615" parent="provider.netmirror">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.netmirror">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/netmirror/otp)</data>
+                    </control>
+                </setting>
                 <!-- L[label](30607, 'NoTorrent') -->
                 <setting id="provider.notorrent" label="30607" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
-                <!-- L[label](30624, 'StreamIMDB') -->
-                <setting id="provider.streamimdb" label="30624" help="" type="boolean">
+                <!-- L[label](30616, 'Novahd') -->
+                <setting id="provider.novahd" label="30616" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30613, 'OnlyFlix') -->
                 <setting id="provider.onlyflix" label="30613" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
-                <!-- L[label](30611, 'PlayIMDB') -->
-                <setting id="provider.playimdb" label="30611" help="" type="boolean">
+                <!-- L[label](30644, 'RiveStream') -->
+                <setting id="provider.rivestream" label="30644" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30645, 'CineSU') -->
+                <setting id="provider.cinesu" label="30645" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30627, 'StreamIMDB') -->
+                <setting id="provider.streamimdb" label="30627" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30614, 'Vaplayer') -->
+                <setting id="provider.vaplayer" label="30614" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30597, 'Vidcore') -->
+                <setting id="provider.vidcore" label="30597" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30608, 'Videasy') -->
                 <setting id="provider.videasy" label="30608" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
-                <!-- L[label](30597, 'Vidsrc') -->
-                <setting id="provider.vidsrc" label="30597" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                    <dependencies>
-                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
-                    </dependencies>
-                </setting>
-                <!-- L[label](30625, 'Vidzee') -->
-                <setting id="provider.vidzee" label="30625" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                    <dependencies>
-                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
-                    </dependencies>
-                </setting>
-                <!-- L[label](30598, 'Vsembed') -->
-                <setting id="provider.vsembed" label="30598" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
-                    <dependencies>
-                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
-                    </dependencies>
-                </setting>
-                <!-- L[label](30626, 'VixSrc') -->
-                <setting id="provider.vixsrc" label="30626" help="" type="boolean">
+                <!-- L[label](30199, 'Vixsrc') -->
+                <setting id="provider.vixsrc" label="30199" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30627, 'VidLink') -->
-                <setting id="provider.vidlink" label="30627" help="" type="boolean">
-                    <level>0</level>
-                    <default>true</default>
-                    <control type="toggle"/>
-                </setting>
-                <setting id="vidlink.cookies_cf" label="30459" help="" type="string" parent="provider.vidlink">
-                    <level>0</level>
-                    <default></default>
-                    <control type="edit">
-                        <heading>30459</heading>
-                    </control>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.vidlink">true</dependency>
-                    </dependencies>
-                </setting>
-                <setting id="vidlink.user_agent" label="30353" help="" type="string" parent="provider.vidlink">
-                    <level>0</level>
-                    <default></default>
-                    <control type="edit">
-                        <heading>30353</heading>
-                    </control>
-                    <dependencies>
-                        <dependency type="visible" setting="provider.vidlink">true</dependency>
-                    </dependencies>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30599, 'Webstreamr') -->
                 <setting id="provider.webstreamr" label="30599" help="" type="boolean">
                     <level>0</level>
-                    <default>false</default>
-                    <control type="toggle"/>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30620, 'YesMovies') -->
                 <setting id="provider.yesmovies" label="30620" help="" type="boolean">
                     <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+            </group>
+        </category>
+        <!-- L[label](30251, 'External services') -->
+        <category id="externalsources" label="30251" help="">
+            <!-- Zrodla External-->
+            <!-- L[label](32310, 'General') -->
+            <group id="1" label="32310">
+                <!-- L[label](30255, 'Show service icon in sources window') -->
+                <setting id="icon.external" label="30255" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+            </group>
+            <!-- L[label](32755, '[External] (required separate addons)') -->
+            <group id="2" label="32755">
+                <!-- L[label](32755, '[External] (required separate addons)') -->
+                <!-- L[help](32827, 'addons for services are required to work') -->
+                <setting id="provider.external" label="32755" help="32827" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32653, 'Location') -->
+                <setting id="external.country" label="32653" help="" type="string" parent="provider.external">
+                    <level>0</level>
+                    <default>PL</default>
+                    <constraints>
+                        <options>
+                            <!-- L[label](32756, 'AU') -->
+                            <option label="32756">AU</option>
+                            <!-- L[label](32757, 'DE') -->
+                            <option label="32757">DE</option>
+                            <!-- L[label](32758, 'GB') -->
+                            <option label="32758">GB</option>
+                            <!-- L[label](32759, 'PL') -->
+                            <option label="32759">PL</option>
+                            <!-- L[label](32760, 'US') -->
+                            <option label="32760">US</option>
+                        </options>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.external">true</dependency>
+                    </dependencies>
+                    <control type="list" format="string">
+                        <!-- L(32653, 'Location') -->
+                        <heading>32653</heading>
+                    </control>
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="external.color.identify2" label="32649" help="" type="string" parent="provider.external">
+                    <level>0</level>
+                    <default>00000000</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.external">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/external)</data>
+                    </control>
+                </setting>
+                <!-- L[label](30229, 'Amazon Prime') -->
+                <!-- L[help](30230, 'Requires addon Amazon Prime') -->
+                <setting id="external.enable.prime" label="30229" help="30230" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.amazon-test)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30297, 'Cda.pl') -->
+                <!-- L[help](30298, 'Requires addon cda') -->
+                <setting id="external.enable.cda" label="30297" help="30298" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.phantom)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30177, 'cdaplMB') -->
+                <!-- L[help](30324, 'CDA.pl + CDA TV (Mbebe) addon required. Note: there is no addon detection.') -->
+                <setting id="external.enable.cda_mb" label="30177" help="30324" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.external">true</dependency>
+                        <!-- <dependency type="visible" on="property" name="infobool">System.AddonIsEnabled(plugin.video.cdaplMB)</dependency> -->
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30487, 'CDA mtr81') -->
+                <!-- L[help](30488, 'CDA Premium (mtr81) addon required') -->
+                <setting id="external.enable.cda_mtr" label="30487" help="30488" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.cda_premium)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30211, 'Curiosity Stream') -->
+                <!-- L[help](30212, 'Requires addon Curiosity Stream') -->
+                <setting id="external.enable.curstream" label="30211" help="30212" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(slyguy.curiositystream)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30521, 'Crunchyroll') -->
+                <!-- L[help](30531, 'Requires addon Crunchyroll') -->
+                <setting id="external.enable.crunchyroll" label="30521" help="30531" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.crunchyroll)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30213, 'Disney+') -->
+                <!-- L[help](30214, 'Requires addon Disney+') -->
+                <setting id="external.enable.disney" label="30213" help="30214" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(slyguy.disney.plus)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30215, 'Max') -->
+                <!-- L[help](30216, 'Requires addon HBOMax') -->
+                <setting id="external.enable.max" label="30215" help="30216" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(slyguy.max)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30217, 'Hulu') -->
+                <!-- L[help](30218, 'Requires addon Hulu') -->
+                <setting id="external.enable.hulu" label="30217" help="30218" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(slyguy.hulu)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30219, 'BBC iPlayer') -->
+                <!-- L[help](30220, 'Requires addon BBC iPlayer') -->
+                <setting id="external.enable.iplayer" label="30219" help="30220" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.iplayerwww)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30221, 'Netflix') -->
+                <!-- L[help](30222, 'Requires addon Netflix') -->
+                <setting id="external.enable.netflix" label="30221" help="30222" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.netflix)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30223, 'Paramount') -->
+                <!-- L[help](30224, 'Requires addon Paramount') -->
+                <setting id="external.enable.paramount" label="30223" help="30224" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(slyguy.paramount.plus)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30225, 'Player.pl (by mbebe)') -->
+                <!-- L[help](30226, 'Requires addon Player.pl') -->
+                <setting id="external.enable.playerpl" label="30225" help="30226" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.playermb)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[help](30325, 'Requires addon player_pl') -->
+                <!-- L[label](30334, 'Player.pl (by mtr81)') -->
+                <setting id="external.enable.playerpl_mtr" label="30334" help="30325" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.player_pl)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30231, 'Skyshowtime') -->
+                <!-- L[help](30232, 'Requires addon Skyshowtime') -->
+                <setting id="external.enable.skyott" label="30231" help="30232" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.external">true</condition>
+                                <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.skyott)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30558, 'TVPVOD') -->
+                <!-- L[help](30559, 'TVP_VOD (mtr81) addon required. Note: there is no addon detection.') -->
+                <setting id="external.enable.tvpvod" label="30558" help="30559" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.external">true</dependency>
+                        <!-- <dependency type="visible" on="property" name="infobool">System.AddonIsEnabled(plugin.video.TVP_VOD)</dependency> -->
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](30586, 'PolsatBoxGo') -->
+                <setting id="external.enable.polsatboxgo" label="30586" type="boolean" parent="provider.external">
+                    <level>0</level>
+                    <default>true</default>
+                    <dependencies>
+                        <dependency type="visible" on="property" name="infobool">System.AddonIsEnabled(plugin.video.polsatbox_go) | System.AddonIsEnabled(plugin.video.polsatbox_go)</dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32589, 'Jellyfin') -->
+                <setting id="provider.jellyfin" label="32589" help="" type="boolean">
+                    <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <dependencies>
+                        <dependency type="visible" on="property" name="infobool">System.AddonIsEnabled(plugin.video.jellyfin) | System.AddonIsEnabled(plugin.video.jellycon)</dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="jellyfin.color.identify2" label="32649" help="" type="string" parent="provider.jellyfin">
+                    <level>0</level>
+                    <default>00000000</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.jellyfin">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/jellyfin)</data>
+                    </control>
+                </setting>
+                <!-- DramaQueen -->
+                <!-- L[label](30587, 'DramaQueen') -->
+                <setting id="provider.dramaqueen" label="30587" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.dramaqueen)</condition>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="dramaqueen.color.identify2" label="32649" help="" type="string" parent="provider.dramaqueen">
+                    <level>0</level>
+                    <default>FF00FF00</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.dramaqueen">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/dramaqueen)</data>
+                    </control>
+                </setting>
+                <!-- L[label](32734, 'List order') -->
+                <setting id="dramaqueen.sort.order" label="32734" help="" type="integer" parent="provider.dramaqueen">
+                    <level>0</level>
+                    <default>0</default>
+                    <constraints>
+                        <minimum>0</minimum>
+                        <step>1</step>
+                        <maximum>10</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.dramaqueen">true</dependency>
+                    </dependencies>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
+                </setting>
+                <!-- L[label](32743, 'Plex') -->
+                <setting id="provider.plex" label="32743" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <dependencies>
+                        <dependency type="visible" on="property" name="infobool">System.AddonIsEnabled(plugin.video.composite_for_plex)</dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="plex.color.identify2" label="32649" help="" type="string" parent="provider.plex">
+                    <level>0</level>
+                    <default>00000000</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.plex">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/plex)</data>
+                    </control>
+                </setting>
+            </group>
+            <!-- L[label](30562, 'IPTV - external addons') -->
+            <group id="3" label="30562">
+                <!-- M3U -->
+                <!-- L[label](30563, 'M3U Playlist') -->
+                <setting id="provider.m3u" label="30563" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="m3u.color.identify2" label="32649" help="" type="string" parent="provider.m3u">
+                    <level>0</level>
+                    <default>FF00FF00</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.m3u">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/m3u)</data>
+                    </control>
+                </setting>
+                <!-- L[label](32734, 'List order') -->
+                <setting id="m3u.sort.order" label="32734" help="" type="integer" parent="provider.m3u">
+                    <level>0</level>
+                    <default>0</default>
+                    <constraints>
+                        <minimum>0</minimum>
+                        <step>1</step>
+                        <maximum>10</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.m3u">true</dependency>
+                    </dependencies>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
+                </setting>
+                <!-- L[label](30564, 'M3U Source') -->
+                <setting id="m3u.source_type" label="30564" type="integer" parent="provider.m3u">
+                    <level>0</level>
+                    <default>0</default>
+                    <constraints>
+                        <options>
+                            <!-- L[label](30565, 'Local file') -->
+                            <option label="30565">0</option>
+                            <!-- L[label](30566, 'Remote URL') -->
+                            <option label="30566">1</option>
+                            <!-- L[label](30567, 'pvr.iptvsimple') -->
+                            <option label="30567">2</option>
+                        </options>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.m3u">true</dependency>
+                    </dependencies>
+                    <control type="spinner" format="string" />
+                </setting>
+                <!-- L[label](30235, 'M3U File Path') -->
+                <setting id="m3u.file_path" label="30235" type="path" parent="provider.m3u">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.m3u">true</condition>
+                                <condition setting="m3u.source_type">0</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="button" format="file">
+                        <!-- L(30235, 'M3U File Path') -->
+                        <heading>30235</heading>
+                    </control>
+                </setting>
+                <!-- L[label](30236, 'M3U Remote URL') -->
+                <setting id="m3u.remote_url" label="30236" type="string" parent="provider.m3u">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.m3u">true</condition>
+                                <condition setting="m3u.source_type">1</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30236, 'M3U Remote URL') -->
+                        <heading>30236</heading>
+                    </control>
+                </setting>
+                <!-- L[label](30568, 'Cache refresh interval (hours)') -->
+                <setting id="m3u.cache_hours" label="30568" type="integer" parent="provider.m3u">
+                    <level>0</level>
+                    <default>4</default>
+                    <constraints>
+                        <minimum>1</minimum>
+                        <step>1</step>
+                        <maximum>48</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.m3u">true</condition>
+                                <condition setting="m3u.source_type" operator="gt">0</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
+                </setting>
+                <!-- L[label](30569, 'pvr.iptvsimple instance number') -->
+                <setting id="m3u.iptvsimple_instance" label="30569" type="integer" parent="provider.m3u">
+                    <level>0</level>
+                    <default>1</default>
+                    <constraints>
+                        <minimum>1</minimum>
+                        <maximum>10</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.m3u">true</condition>
+                                <condition setting="m3u.source_type">2</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="spinner" format="integer" />
+                </setting>
+                <!-- StalkerVOD -->
+                <!-- L[label](30570, 'Stalkervod') -->
+                <setting id="provider.stalkervod" label="30570" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.stalkervod)</condition>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="stalkervod.color.identify2" label="32649" help="" type="string" parent="provider.stalkervod">
+                    <level>0</level>
+                    <default>FF00FF00</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.stalkervod">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/stalkervod)</data>
+                    </control>
+                </setting>
+                <!-- L[label](32734, 'List order') -->
+                <setting id="stalkervod.sort.order" label="32734" help="" type="integer" parent="provider.stalkervod">
+                    <level>0</level>
+                    <default>0</default>
+                    <constraints>
+                        <minimum>0</minimum>
+                        <step>1</step>
+                        <maximum>10</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.stalkervod">true</dependency>
+                    </dependencies>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
+                </setting>
+                <!-- GIPTV -->
+                <!-- L[label](30571, 'GIPTV') -->
+                <setting id="provider.giptv" label="30571" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <dependencies>
+                        <dependency type="visible">
+                            <condition on="property" name="InfoBool">System.AddonIsEnabled(plugin.video.giptv)</condition>
+                        </dependency>
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="giptv.color.identify2" label="32649" help="" type="string" parent="provider.giptv">
+                    <level>0</level>
+                    <default>FF00FF00</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.giptv">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/giptv)</data>
+                    </control>
+                </setting>
+                <!-- L[label](32734, 'List order') -->
+                <setting id="giptv.sort.order" label="32734" help="" type="integer" parent="provider.giptv">
+                    <level>0</level>
+                    <default>0</default>
+                    <constraints>
+                        <minimum>0</minimum>
+                        <step>1</step>
+                        <maximum>10</maximum>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.giptv">true</dependency>
+                    </dependencies>
+                    <control type="slider" format="integer">
+                        <popup>false</popup>
+                    </control>
                 </setting>
             </group>
         </category>
@@ -2469,7 +3042,7 @@
                 <setting id="provider.library" label="32523" type="boolean" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32649, 'Highlight color') -->
                 <setting id="library.color.identify2" label="32649" help="" type="string" parent="provider.library">
@@ -2486,7 +3059,7 @@
                 <setting id="enable_library" type="boolean" label="30123" help="">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32543, 'Movies') -->
                 <setting id="library.movie" type="path" label="32543" help="" parent="enable_library">
@@ -2527,7 +3100,7 @@
                     <dependencies>
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                     <visible>false</visible>
                 </setting>
                 <!-- L[label](32546, 'Show notifications during update') -->
@@ -2537,7 +3110,7 @@
                     <dependencies>
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32547, 'Update library after adding content') -->
                 <setting id="library.update" label="32547" help="" type="boolean" parent="enable_library">
@@ -2546,7 +3119,7 @@
                     <dependencies>
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32548, 'Avoid creating duplicate content') -->
                 <setting id="library.check" label="32548" help="" type="boolean" parent="enable_library">
@@ -2555,7 +3128,7 @@
                     <dependencies>
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32565, 'Include episodes with unknown air dates') -->
                 <setting id="library.include_unknown" label="32565" help="" type="boolean" parent="enable_library">
@@ -2564,7 +3137,7 @@
                     <dependencies>
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32566, 'Delay since episode premiere (days)') -->
                 <setting id="library.days_delay" label="32566" help="" type="integer" parent="enable_library">
@@ -2579,7 +3152,7 @@
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
                     <control type="slider" format="integer">
-                    <popup>false</popup>
+                        <popup>false</popup>
                     </control>
                 </setting>
                 <!-- L[label](30269, 'Capture playback progress of entire library') -->
@@ -2589,45 +3162,68 @@
                     <dependencies>
                         <dependency type="visible" setting="enable_library">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                     <visible>false</visible>
                 </setting>
             </group>
-            <!-- L[label](30358, 'Own lists') -->
-            <group id="2" label="30358">
-                <!-- L[label](32814, 'Library collection update settings') -->
-                <setting id="LibSyncSettings" type="string" label="32814" help="">
+            <!-- L[label](30471, 'Lists') -->
+            <group id="7" label="30471">
+                <!-- L[label](30646, 'Select lists to sync to library') -->
+                <setting id="library.lists.pick" label="30646" help="" type="action">
                     <level>0</level>
-                    <default/>
+                    <data>RunPlugin(plugin://plugin.video.fanfilm/tools/librarytools/pick_lists)</data>
+                    <control type="button" format="action">
+                        <close>true</close>
+                    </control>
+                    <dependencies>
+                        <dependency type="visible">
+                            <condition setting="enable_library">true</condition>
+                        </dependency>
+                    </dependencies>
+                </setting>
+                <!-- Hidden storage for the picked list tokens, edited only via the action above. -->
+                <!-- L[label](30646, 'Select lists to sync to library') -->
+                <setting id="library.lists.selected" type="string" label="30646" help="">
+                    <level>0</level>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
                     <dependencies>
-                        <dependency type="enable">
+                        <dependency type="visible">
                             <condition on="property" name="InfoBool">false</condition>
-                            <condition setting="enable_library">true</condition>
                         </dependency>
                     </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(32814, 'Library collection update settings') -->
-                        <heading>32814</heading>
-                    </control>
+                    <control type="edit" format="string" />
+                </setting>
+                <!-- Hidden marker: has the one-time legacy-settings migration already run? -->
+                <!-- L[label](30646, 'Select lists to sync to library') -->
+                <setting id="library.lists.migrated" type="string" label="30646" help="">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <condition on="property" name="InfoBool">false</condition>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string" />
                 </setting>
                 <!-- L[label](32616, 'Sync library on Kodi Start') -->
-                <setting id="autoOwnOnStart" label="32616" help="" type="boolean">
+                <setting id="autoListsOnStart" label="32616" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
                     <dependencies>
                         <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                            </and>
+                            <condition setting="enable_library">true</condition>
                         </dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32613, 'Update the library every ... hours/s') -->
-                <setting id="schedOwnTime" label="32613" help="" type="integer">
+                <setting id="schedListsTime" label="32613" help="" type="integer">
                     <level>0</level>
                     <default>0</default>
                     <constraints>
@@ -2637,245 +3233,7 @@
                     </constraints>
                     <dependencies>
                         <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="slider" format="integer">
-                        <popup>false</popup>
-                    </control>
-                </setting>
-            </group>
-            <!-- L[label](32771, 'Trakt.tv') -->
-            <group id="3" label="32771">
-                <!-- L[label](32814, 'Library collection update settings') -->
-                <setting id="LibSyncSettings1" type="string" label="32814" help="">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="enable">
-                            <condition on="property" name="InfoBool">false</condition>
                             <condition setting="enable_library">true</condition>
-                        </dependency>
-                        <dependency type="visible">
-                            <condition operator="!is" setting="trakt.token"/>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(32814, 'Library collection update settings') -->
-                        <heading>32814</heading>
-                    </control>
-                </setting>
-                <!-- L[label](32616, 'Sync library on Kodi Start') -->
-                <setting id="autoTraktOnStart" label="32616" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="trakt.token"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](32613, 'Update the library every ... hours/s') -->
-                <setting id="schedTraktTime" label="32613" help="" type="integer">
-                    <level>0</level>
-                    <default>0</default>
-                    <constraints>
-                        <minimum>0</minimum>
-                        <step>1</step>
-                        <maximum>24</maximum>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="trakt.token"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="slider" format="integer">
-                        <popup>false</popup>
-                    </control>
-                </setting>
-            </group>
-            <!-- L[label](32775, 'TMDB') -->
-            <group id="4" label="32775">
-                <!-- L[label](32814, 'Library collection update settings') -->
-                <setting id="LibSyncSettings2" type="string" label="32814" help="">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="enable">
-                            <condition on="property" name="InfoBool">false</condition>
-                            <condition setting="enable_library">true</condition>
-                        </dependency>
-                        <dependency type="visible">
-                            <condition operator="!is" setting="tmdb.sessionid"/>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(32814, 'Library collection update settings') -->
-                        <heading>32814</heading>
-                    </control>
-                </setting>
-                <!-- L[label](32616, 'Sync library on Kodi Start') -->
-                <setting id="autoTmdbOnStart" label="32616" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="tmdb.sessionid"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](32613, 'Update the library every ... hours/s') -->
-                <setting id="schedTmdbTime" label="32613" help="" type="integer">
-                    <level>0</level>
-                    <default>0</default>
-                    <constraints>
-                        <minimum>0</minimum>
-                        <step>1</step>
-                        <maximum>24</maximum>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="tmdb.sessionid"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="slider" format="integer">
-                        <popup>false</popup>
-                    </control>
-                </setting>
-            </group>
-            <!-- L[label](32034, 'IMDb') -->
-            <group id="5" label="32034">
-                <!-- L[label](32814, 'Library collection update settings') -->
-                <setting id="LibSyncSettings3" type="string" label="32814" help="">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="enable">
-                            <condition on="property" name="InfoBool">false</condition>
-                            <condition setting="enable_library">true</condition>
-                        </dependency>
-                        <dependency type="visible">
-                            <condition operator="!is" setting="imdb.user"/>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(32814, 'Library collection update settings') -->
-                        <heading>32814</heading>
-                    </control>
-                </setting>
-                <!-- L[label](32616, 'Sync library on Kodi Start') -->
-                <setting id="autoIMdbOnStart" label="32616" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="imdb.user"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](32613, 'Update the library every ... hours/s') -->
-                <setting id="schedIMdbTime" label="32613" help="" type="integer">
-                    <level>0</level>
-                    <default>0</default>
-                    <constraints>
-                        <minimum>0</minimum>
-                        <step>1</step>
-                        <maximum>24</maximum>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="imdb.user"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="slider" format="integer">
-                        <popup>false</popup>
-                    </control>
-                </setting>
-            </group>
-            <!-- L[label](30357, 'MDBList') -->
-            <group id="6" label="30357">
-                <!-- L[label](32814, 'Library collection update settings') -->
-                <setting id="LibSyncSettings4" type="string" label="32814" help="">
-                    <level>0</level>
-                    <default/>
-                    <constraints>
-                        <allowempty>true</allowempty>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="enable">
-                            <condition on="property" name="InfoBool">false</condition>
-                            <condition setting="enable_library">true</condition>
-                        </dependency>
-                        <dependency type="visible">
-                            <condition operator="!is" setting="mdblist.api_key"/>
-                        </dependency>
-                    </dependencies>
-                    <control type="edit" format="string">
-                        <!-- L(32814, 'Library collection update settings') -->
-                        <heading>32814</heading>
-                    </control>
-                </setting>
-                <!-- L[label](32616, 'Sync library on Kodi Start') -->
-                <setting id="autoMdbListOnStart" label="32616" help="" type="boolean">
-                    <level>0</level>
-                    <default>false</default>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="mdblist.api_key"/>
-                            </and>
-                        </dependency>
-                    </dependencies>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](32613, 'Update the library every ... hours/s') -->
-                <setting id="schedMdbListTime" label="32613" help="" type="integer">
-                    <level>0</level>
-                    <default>0</default>
-                    <constraints>
-                        <minimum>0</minimum>
-                        <step>1</step>
-                        <maximum>24</maximum>
-                    </constraints>
-                    <dependencies>
-                        <dependency type="visible">
-                            <and>
-                                <condition setting="enable_library">true</condition>
-                                <condition operator="!is" setting="mdblist.api_key"/>
-                            </and>
                         </dependency>
                     </dependencies>
                     <control type="slider" format="integer">
@@ -2893,18 +3251,29 @@
                 <setting id="provider.download" label="32768" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
+                </setting>
+                <!-- L[label](32649, 'Highlight color') -->
+                <setting id="download.color.identify2" label="32649" help="" type="string" parent="provider.download">
+                    <level>0</level>
+                    <default>00000000</default>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.download">true</dependency>
+                    </dependencies>
+                    <control type="button" format="action">
+                        <data>RunPlugin(plugin://plugin.video.fanfilm/tools/colorpicker/open/download)</data>
+                    </control>
                 </setting>
                 <!-- L[label](30318, 'Additional folder to search') -->
                 <setting id="download.other_folder" label="30318" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32653, 'Location') -->
                 <setting id="download.other_folder_path" type="path" label="32653" help="" parent="download.other_folder">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <writable>false</writable>
                         <allowempty>true</allowempty>
@@ -2912,18 +3281,18 @@
                     <dependencies>
                         <dependency type="enable" setting="download.other_folder">true</dependency>
                     </dependencies>
-                    <control type="button" format="path"/>
+                    <control type="button" format="path" />
                 </setting>
                 <!-- L[label](32348, 'Enable downloads') -->
                 <setting id="downloads" label="32348" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32349, 'Movies') -->
                 <setting id="movie.download.path" type="path" label="32349" help="" parent="downloads">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <writable>false</writable>
                         <allowempty>true</allowempty>
@@ -2939,7 +3308,7 @@
                 <!-- L[label](32350, 'TV') -->
                 <setting id="tv.download.path" type="path" label="32350" help="" parent="downloads">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <writable>false</writable>
                         <allowempty>true</allowempty>
@@ -2959,7 +3328,7 @@
                     <dependencies>
                         <dependency type="enable" setting="downloads">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30317, 'Save with local title') -->
                 <setting id="download.downlocaltitle" label="30317" help="" type="boolean" parent="downloads">
@@ -2968,7 +3337,7 @@
                     <dependencies>
                         <dependency type="enable" setting="downloads">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30612, 'Show Download Manager after download start') -->
                 <setting id="download.show_manager" label="30612" help="" type="boolean" parent="downloads">
@@ -2977,40 +3346,7 @@
                     <dependencies>
                         <dependency type="enable" setting="downloads">true</dependency>
                     </dependencies>
-                    <control type="toggle"/>
-                </setting>
-                <!-- L[label](30613, 'Max concurrent downloads') -->
-                <setting id="download.max_concurrent" label="30613" help="" type="integer" parent="downloads">
-                    <level>0</level>
-                    <default>3</default>
-                    <dependencies>
-                        <dependency type="enable" setting="downloads">true</dependency>
-                    </dependencies>
-                    <control type="integer"/>
-                </setting>
-                <!-- Liczba równoległych połączeń na jeden plik (1 = wyłącz segmentację) -->
-                <setting id="download.segments" label="30615" help="" type="integer" parent="downloads">
-                    <level>0</level>
-                    <default>4</default>
-                    <dependencies>
-                        <dependency type="enable" setting="downloads">true</dependency>
-                    </dependencies>
-                    <control type="integer"/>
-                </setting>
-                <!-- Ile razy ponawiać pobieranie po zerwaniu połączenia -->
-                <setting id="download.retry_count" label="30616" help="" type="integer" parent="downloads">
-                    <level>0</level>
-                    <default>8</default>
-                    <dependencies>
-                        <dependency type="enable" setting="downloads">true</dependency>
-                    </dependencies>
-                    <control type="integer"/>
-                </setting>
-                <!-- L[label](30614, 'TUI Color Theme') -->
-                <setting id="theme" label="30614" help="" type="string" parent="downloads">
-                    <level>0</level>
-                    <default>textual-dark</default>
-                    <control type="string"/>
+                    <control type="toggle" />
                 </setting>
             </group>
         </category>
@@ -3025,12 +3361,12 @@
                 <setting id="own_keys" label="32770" help="32800" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32654, 'Fanart User Key') -->
                 <setting id="fanart.tv.user" label="32654" help="" type="string" parent="own_keys">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3046,7 +3382,7 @@
                 <!-- L[label](32655, 'Fanart Dev Key') -->
                 <setting id="fanart.tv.dev" label="32655" help="" type="string" parent="own_keys">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3062,7 +3398,7 @@
                 <!-- L[label](32656, 'TMDb API Key') -->
                 <setting id="tmdb.api_key" label="32656" help="" type="string" parent="own_keys">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -3077,13 +3413,13 @@
                 <!-- L[label](30201, 'TRAKT Client key') -->
                 <setting id="trakt.client_key" label="30201" help="" type="string" parent="own_keys">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
                     <dependencies>
                         <dependency type="visible" setting="own_keys">true</dependency>
-                        <dependency type="enable" operator="is" setting="trakt.token"/>
+                        <dependency type="enable" operator="is" setting="trakt.token" />
                     </dependencies>
                     <control type="edit" format="string">
                         <!-- L(30201, 'TRAKT Client key') -->
@@ -3093,13 +3429,13 @@
                 <!-- L[label](30202, 'TRAKT Secret client key') -->
                 <setting id="trakt.secret_key" label="30202" help="" type="string" parent="own_keys">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
                     <dependencies>
                         <dependency type="visible" setting="own_keys">true</dependency>
-                        <dependency type="enable" operator="is" setting="trakt.token"/>
+                        <dependency type="enable" operator="is" setting="trakt.token" />
                     </dependencies>
                     <control type="edit" format="string">
                         <!-- L(30202, 'TRAKT Secret client key') -->
@@ -3113,7 +3449,7 @@
                 <!-- L[label](32641, 'Logged as') -->
                 <setting id="trakt.user" type="string" label="32641" help="">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -3121,7 +3457,7 @@
                         <dependency type="enable">
                             <condition on="property" name="InfoBool">false</condition>
                         </dependency>
-                        <dependency type="visible" operator="!is" setting="trakt.token"/>
+                        <dependency type="visible" operator="!is" setting="trakt.token" />
                     </dependencies>
                     <control type="edit" format="string">
                         <!-- L(32641, 'Logged as') -->
@@ -3133,8 +3469,8 @@
                     <level>0</level>
                     <data>RunPlugin(plugin://plugin.video.fanfilm/tools/trakt/auth)</data>
                     <dependencies>
-                        <dependency type="visible" operator="is" setting="trakt.token"/>
-                        <dependency type="enable" operator="is" setting="trakt.token"/>
+                        <dependency type="visible" operator="is" setting="trakt.token" />
+                        <dependency type="enable" operator="is" setting="trakt.token" />
                     </dependencies>
                     <control type="button" format="action">
                         <close>true</close>
@@ -3145,17 +3481,17 @@
                     <level>0</level>
                     <data>RunPlugin(plugin://plugin.video.fanfilm/tools/trakt/revoke)</data>
                     <dependencies>
-                        <dependency type="visible" operator="!is" setting="trakt.token"/>
-                        <dependency type="enable" operator="!is" setting="trakt.token"/>
+                        <dependency type="visible" operator="!is" setting="trakt.token" />
+                        <dependency type="enable" operator="!is" setting="trakt.token" />
                     </dependencies>
                     <control type="button" format="action">
                         <close>true</close>
                     </control>
                 </setting>
-                <!-- L[label](32657, 'Trakt Token') -->
+                <!-- L[label](30532, 'internal setting') -->
                 <setting id="trakt.token" type="string" label="32657" help="">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3170,23 +3506,25 @@
                         <heading>32657</heading>
                     </control>
                 </setting>
-                <!-- L[label](32658, 'Trakt Refresh') -->
-                <setting id="trakt.refresh" label="32658" help="" type="string">
-                    <level>0</level>
-                    <default/>
+                <!-- L[label](30532, 'internal setting') -->
+                <setting id="trakt.internal" type="string" label="30532" help="">
+                    <!-- internal trakt data in JSON (refresh_token, expires_at) -->
+                    <level>4</level>
+                    <!-- 4 – Internal (will never be shown in the GUI) -->
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
                     <control type="edit" format="string">
-                        <!-- L(32658, 'Trakt Refresh') -->
-                        <heading>32658</heading>
+                        <!-- L(30532, 'internal setting') -->
+                        <heading>30532</heading>
                     </control>
                 </setting>
                 <!-- L[label](32828, 'Trakt Last Activity') -->
-                <setting id="trakt.last_activity" label="32828" help="" type="string">
+                <setting id="trakt.last_activity" type="string" label="32828" help="">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -3194,7 +3532,7 @@
                         <dependency type="enable">
                             <condition on="property" name="InfoBool">false</condition>
                         </dependency>
-                        <dependency type="visible" operator="!is" setting="trakt.token"/>
+                        <dependency type="visible" operator="!is" setting="trakt.token" />
                     </dependencies>
                     <control type="edit" format="string">
                         <!-- L(32828, 'Trakt Last Activity') -->
@@ -3206,18 +3544,18 @@
                     <level>0</level>
                     <default>false</default>
                     <dependencies>
-                        <dependency type="visible" operator="!is" setting="trakt.token"/>
+                        <dependency type="visible" operator="!is" setting="trakt.token" />
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](30340, 'Enable ratings') -->
                 <setting id="trakt.rating" type="boolean" label="30340" help="">
                     <level>0</level>
                     <default>false</default>
                     <dependencies>
-                        <dependency type="visible" setting="trakt.token" operator="!is"/>
+                        <dependency type="visible" setting="trakt.token" operator="!is" />
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- TMDB -->
@@ -3226,7 +3564,7 @@
                 <!-- L[label](32659, 'User') -->
                 <setting id="tmdb.username" label="32659" help="" type="string">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3239,7 +3577,7 @@
                 <!-- L[label](32648, 'Password') -->
                 <setting id="tmdb.password" label="32648" help="" type="string">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3253,7 +3591,7 @@
                 <!-- L[label](32660, 'Token') -->
                 <setting id="tmdb.sessionid" type="string" label="32660" help="">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3271,7 +3609,7 @@
                 <!-- L[label](32660, 'Token') -->
                 <setting id="tmdb.access_token" type="string" label="32660" help="">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <visible>false</visible>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3291,7 +3629,7 @@
                     <level>0</level>
                     <data>RunPlugin(plugin://plugin.video.fanfilm/tools/tmdb/auth)</data>
                     <dependencies>
-                        <dependency type="visible" operator="is" setting="tmdb.sessionid"/>
+                        <dependency type="visible" operator="is" setting="tmdb.sessionid" />
                     </dependencies>
                     <control type="button" format="action">
                         <close>true</close>
@@ -3302,7 +3640,7 @@
                     <level>0</level>
                     <data>RunPlugin(plugin://plugin.video.fanfilm/tools/tmdb/revoke)</data>
                     <dependencies>
-                        <dependency type="visible" operator="!is" setting="tmdb.sessionid"/>
+                        <dependency type="visible" operator="!is" setting="tmdb.sessionid" />
                     </dependencies>
                     <control type="button" format="action">
                         <close>true</close>
@@ -3313,9 +3651,9 @@
                     <level>0</level>
                     <default>false</default>
                     <dependencies>
-                        <dependency type="visible" setting="tmdb.sessionid" operator="!is"/>
+                        <dependency type="visible" setting="tmdb.sessionid" operator="!is" />
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- IMDB -->
@@ -3324,7 +3662,7 @@
                 <!-- L[label](32303, 'User') -->
                 <setting id="imdb.user" label="32303" help="" type="string">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -3333,6 +3671,39 @@
                         <heading>32303</heading>
                     </control>
                 </setting>
+                <!-- L[label](30621, 'IMDb at-main Cookie') -->
+                <setting id="imdb.at-main" type="string" label="30621" help="">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <!-- L(30621, 'IMDb at-main Cookie') -->
+                        <heading>30621</heading>
+                    </control>
+                </setting>
+                <!-- L[label](30353, 'User agent') -->
+                <setting id="imdb.user_agent" label="30353" help="" type="string">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <!-- L(30353, 'User agent') -->
+                        <heading>30353</heading>
+                    </control>
+                </setting>
+                <!-- L[label](30340, 'Enable ratings') -->
+                <setting id="imdb.rating" type="boolean" label="30340" help="">
+                    <level>0</level>
+                    <default>false</default>
+                    <dependencies>
+                        <dependency type="visible" setting="imdb.at-main" operator="!is" />
+                    </dependencies>
+                    <control type="toggle" />
+                </setting>
             </group>
             <!-- MDBList -->
             <!-- L[label](30357, 'MDBList') -->
@@ -3340,7 +3711,7 @@
                 <!-- L[label](30163, 'MDBList API Key') -->
                 <setting id="mdblist.api_key" label="30163" help="" type="string">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <constraints>
                         <allowempty>true</allowempty>
                     </constraints>
@@ -3354,9 +3725,9 @@
                     <level>0</level>
                     <default>false</default>
                     <dependencies>
-                        <dependency type="visible" setting="mdblist.api_key" operator="!is"/>
+                        <dependency type="visible" setting="mdblist.api_key" operator="!is" />
                     </dependencies>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
         </category>
@@ -3368,7 +3739,7 @@
                 <!-- L[label](32661, 'Addon version') -->
                 <setting id="addon.version" label="32661" help="" type="string">
                     <level>0</level>
-                    <default/>
+                    <default />
                     <enable>false</enable>
                     <constraints>
                         <allowempty>true</allowempty>
@@ -3377,6 +3748,21 @@
                         <!-- L(32661, 'Addon version') -->
                         <heading>32661</heading>
                     </control>
+                </setting>
+                <setting id="changelog.version" help="" type="string">
+                    <level>0</level>
+                    <default />
+                    <visible>false</visible>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string" />
+                </setting>
+                <!-- L[label](30629, 'Show changelog after update') -->
+                <setting id="changelog.show_on_update" label="30629" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32779, 'Install Kodi Logfile Uploader') -->
                 <setting id="loguploader_install" label="32779" help="" type="action">
@@ -3421,13 +3807,13 @@
                 <setting id="enableSourceCache" type="boolean" label="32720" help="">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
                 <!-- L[label](32783, 'Cache list') -->
                 <setting id="listCache" label="32783" help="" type="boolean">
                     <level>0</level>
                     <default>true</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- Automatyczne czyszczenie cache -->
@@ -3454,7 +3840,7 @@
                 <setting id="dev.fflog" label="32833" help="" type="boolean">
                     <level>0</level>
                     <default>false</default>
-                    <control type="toggle"/>
+                    <control type="toggle" />
                 </setting>
             </group>
             <!-- ustawienia innych wtyczek -->
@@ -3465,7 +3851,7 @@
                     <level>0</level>
                     <data>Addon.OpenSettings(script.module.resolveurl)</data>
                     <control type="button" format="action">
-                    <close>true</close>
+                        <close>true</close>
                     </control>
                 </setting>
                 <!-- L[label](30312, 'InputStreamAdaptive Settings') -->
@@ -3482,6 +3868,276 @@
                     <data>Addon.OpenSettings(script.module.inputstreamhelper)</data>
                     <control type="button" format="action">
                         <close>true</close>
+                    </control>
+                </setting>
+            </group>
+        </category>
+        <category id="tui" label="FanFilm TUI">
+            <group id="tui" label="FanFilm TUI">
+                <setting id="ekino.domain" label="30601" help="" type="string" parent="provider.ekino">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.ekino">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30461, 'on disk: {fsize}, on server: {content}.\n\nDo you want to continue?') -->
+                        <heading>30461</heading>
+                    </control>
+                </setting>
+                <setting id="ekino.phpsessid" label="30602" help="" type="string" parent="provider.ekino">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.ekino">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30459, 'CF Cookie') -->
+                        <heading>30459</heading>
+                    </control>
+                </setting>
+                <setting id="ekino.cookies_auth" label="30603" help="" type="string" parent="provider.ekino">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.ekino">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30459, 'CF Cookie') -->
+                        <heading>30459</heading>
+                    </control>
+                </setting>
+                <setting id="ekino.user_agent" label="30353" help="" type="string" parent="provider.ekino">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.ekino">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30353, 'User agent') -->
+                        <heading>30353</heading>
+                    </control>
+                </setting>
+                <setting id="obejrzyj.cookies_cf" label="30459" help="" type="string" parent="provider.obejrzyjto">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.obejrzyjto">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30459, 'CF Cookie') -->
+                        <heading>30459</heading>
+                    </control>
+                </setting>
+                <setting id="obejrzyj.user_agent" label="30353" help="" type="string" parent="provider.obejrzyjto">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.obejrzyjto">true</dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30353, 'User agent') -->
+                        <heading>30353</heading>
+                    </control>
+                </setting>
+                <setting id="netmirror.cookies_t_hash" label="30649" help="" type="string" parent="provider.netmirror">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.netmirror">true</condition>
+                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30649, 't_hash') -->
+                        <heading>30649</heading>
+                    </control>
+                </setting>
+                <setting id="netmirror.cookies_t_hash_t" label="30616" help="" type="string" parent="provider.netmirror">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.netmirror">true</condition>
+                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30616, 't_hash_t') -->
+                        <heading>30616</heading>
+                    </control>
+                </setting>
+                <setting id="netmirror.cookies_t_hash_p" label="30652" help="" type="string" parent="provider.netmirror">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.netmirror">true</condition>
+                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30652, 't_hash_p') -->
+                        <heading>30652</heading>
+                    </control>
+                </setting>
+                <setting id="netmirror.cookies_user_token" label="30617" help="" type="string" parent="provider.netmirror">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.netmirror">true</condition>
+                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30617, 'user_token') -->
+                        <heading>30617</heading>
+                    </control>
+                </setting>
+                <setting id="netmirror.user_agent" label="30353" help="" type="string" parent="provider.netmirror">
+                    <level>0</level>
+                    <default />
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <dependencies>
+                        <dependency type="visible">
+                            <and>
+                                <condition setting="provider.netmirror">true</condition>
+                                <condition on="property" name="InfoBool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</condition>
+                            </and>
+                        </dependency>
+                    </dependencies>
+                    <control type="edit" format="string">
+                        <!-- L(30353, 'User agent') -->
+                        <heading>30353</heading>
+                    </control>
+                </setting>
+                <setting id="provider.playimdb" label="30611" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                </setting>
+                <setting id="provider.vidsrc" label="30597" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                    <dependencies>
+                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
+                    </dependencies>
+                </setting>
+                <setting id="provider.vsembed" label="30598" help="" type="boolean">
+                    <level>0</level>
+                    <default>false</default>
+                    <control type="toggle" />
+                    <dependencies>
+                        <dependency type="visible" on="property" name="infobool">Integer.IsGreaterOrEqual(System.BuildVersionShort,22)</dependency>
+                    </dependencies>
+                </setting>
+                <setting id="provider.vidlink" label="30627" help="" type="boolean">
+                    <level>0</level>
+                    <default>true</default>
+                    <control type="toggle" />
+                </setting>
+                <setting id="vidlink.cookies_cf" label="30459" help="" type="string" parent="provider.vidlink">
+                    <level>0</level>
+                    <default />
+                    <control type="edit">
+                        <heading>30459</heading>
+                    </control>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.vidlink">true</dependency>
+                    </dependencies>
+                </setting>
+                <setting id="vidlink.user_agent" label="30353" help="" type="string" parent="provider.vidlink">
+                    <level>0</level>
+                    <default />
+                    <control type="edit">
+                        <heading>30353</heading>
+                    </control>
+                    <dependencies>
+                        <dependency type="visible" setting="provider.vidlink">true</dependency>
+                    </dependencies>
+                </setting>
+                <setting id="download.max_concurrent" label="30613" help="" type="integer" parent="downloads">
+                    <level>0</level>
+                    <default>3</default>
+                    <dependencies>
+                        <dependency type="enable" setting="downloads">true</dependency>
+                    </dependencies>
+                    <control type="integer" />
+                </setting>
+                <setting id="download.segments" label="30615" help="" type="integer" parent="downloads">
+                    <level>0</level>
+                    <default>4</default>
+                    <dependencies>
+                        <dependency type="enable" setting="downloads">true</dependency>
+                    </dependencies>
+                    <control type="integer" />
+                </setting>
+                <setting id="download.retry_count" label="30616" help="" type="integer" parent="downloads">
+                    <level>0</level>
+                    <default>8</default>
+                    <dependencies>
+                        <dependency type="enable" setting="downloads">true</dependency>
+                    </dependencies>
+                    <control type="integer" />
+                </setting>
+                <setting id="theme" label="30614" help="" type="string" parent="downloads">
+                    <level>0</level>
+                    <default>textual-dark</default>
+                    <control type="string" />
+                </setting>
+                <setting id="trakt.refresh" label="32658" help="" type="string">
+                    <level>0</level>
+                    <default />
+                    <visible>false</visible>
+                    <constraints>
+                        <allowempty>true</allowempty>
+                    </constraints>
+                    <control type="edit" format="string">
+                        <!-- L(32658, 'Trakt Refresh') -->
+                        <heading>32658</heading>
                     </control>
                 </setting>
             </group>

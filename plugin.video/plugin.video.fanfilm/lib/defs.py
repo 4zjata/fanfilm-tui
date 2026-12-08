@@ -11,7 +11,8 @@ from sys import version_info
 from sys import maxsize
 from datetime import datetime
 from enum import Enum
-from typing import Optional, Union, Any, List, Mapping, Iterable, Iterator, TypeVar, TYPE_CHECKING
+from typing import Optional, Union, Any, ClassVar, List, Mapping, Iterable, Iterator, TypeVar, TYPE_CHECKING
+from typing import Optional  # only for get_type_hints() in DB
 from typing import overload, Sequence
 # from collections.abc import Sequence
 from typing_extensions import Self, Literal, TypeAlias, TypedDict, NotRequired, get_args as get_typing_args
@@ -1158,6 +1159,9 @@ class MediaProgress:
     #: The last episode the user watched.
     last_episode: FFItem | None = None
 
+    #: Attributes referring to FFItem, see FFItem.destroy_ffitems().
+    LINK_VARS: ClassVar[tuple[str, ...]] = ('next_episode', 'last_episode')
+
     def __bool__(self) -> bool:
         """If item is watched or waching."""
         return self.play_count > 0 or self.progress > 0
@@ -1191,7 +1195,7 @@ class MediaProgress:
     def __from_json__(cls, data: None) -> None: ...
 
     @classmethod
-    def __from_json__(cls, data: JsonData) -> Self | None:
+    def __from_json__(cls, data: JsonData | None) -> Self | None:
         """Return new MediaProgress object."""
         if data is None:
             return None

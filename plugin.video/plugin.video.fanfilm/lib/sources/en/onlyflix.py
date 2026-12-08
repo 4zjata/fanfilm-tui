@@ -46,6 +46,10 @@ _HEADERS = {
 # vsrcc requires browser-level JS/cookies; xps is CF-protected JS-only
 _SKIP_PLAYERS = {'vsrcc', 'xps', 'vsrc', 'vpls', 'vkng'}
 
+# Shared so repeated calls reuse one TCP/TLS connection instead of each opening
+# and tearing down its own (lib.ff.requests.get() does that per call otherwise).
+_session = requests.Session()
+
 _PLAYER_MAP = {
     'vsrc':  ('https://vidsrc.me/embed/movie/{imdb}',
               'https://vidsrc.me/embed/tv/{imdb}/{season}/{episode}'),
@@ -104,7 +108,7 @@ class source:
                 embed_url = f'{_VIDAPI_EMBED}/movie/{imdb}'
 
             fflog(f'query: {imdb!r}')
-            resp = requests.get(embed_url, headers=_HEADERS, timeout=12)
+            resp = _session.get(embed_url, headers=_HEADERS, timeout=12)
             if not resp:
                 return result
             html = resp.text

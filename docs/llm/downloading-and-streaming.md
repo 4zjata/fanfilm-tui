@@ -8,8 +8,10 @@
 
 Rozwiązany URL trafia do `download(...)` (`lib/ff/downloader.py`). Rozgałęzia się:
 
-- **HLS/`.m3u8`** → `_perform_hls_download` — preferuje **yt-dlp** (`-N 16` fragmentów równolegle),
-  fallback **ffmpeg** (flagi `-reconnect*`). Ta ścieżka jest solidna, zostawiona bez zmian.
+- **HLS/`.m3u8` i DASH/`.mpd`** → `_perform_hls_download` — preferuje **yt-dlp** (`-N 16` fragmentów równolegle),
+  fallback **ffmpeg** (flagi `-reconnect*`). Czytnik stdout używa kolejki, by anulowanie
+  działało także podczas ciszy procesu; procesy są kończone i reapowane. Wynik zawiera
+  fragmenty audio i wideo w MP4; końcowy rozmiar w SQLite i trackerze pochodzi z pliku.
 - **Zwykły plik HTTP** → **`lib/ff/http_download.py`** (silnik `HttpDownloadEngine`) — nowy, odporny.
 
 ### HttpDownloadEngine (`lib/ff/http_download.py`) — czysty, testowalny
@@ -23,6 +25,8 @@ Bezzależnościowy od xbmc/SQLite; sterowany callbackami. Kluczowe cechy:
   N równoległych połączeń na jeden plik (preallokacja + seek-write), z auto-fallbackiem do 1 połączenia.
   Szybsze na hostach dławiących pojedyncze połączenie.
 - **Disk-full** (ENOSPC/EDQUOT) → broken bez retry. **Cancel** → stopped.
+- Segmenty zapisują atomowy checkpoint `.segments.json`; zakończenie wymaga wszystkich
+  zakresów. Fallback sekwencyjny następuje dopiero po zatrzymaniu writerów.
 - Zwraca `DownloadResult(status ∈ {finished, stopped, broken}, bytes_done, total, error, attempts)`.
 
 Wpięcie: `downloader._perform_download` buduje `DownloadConfig` z ustawień, tworzy silnik z callbackami:
@@ -42,8 +46,9 @@ ignorowanie Range, 403, brak Content-Length, disk-full, cancel, segmenty). Bez m
 - **Cancel/stop:** przez property okna — `xbmcgui.Window(10000).setProperty(id_downloading, 'break')`
   (shim → `lib/native/state.py`, globalny bag). `_should_cancel_download` to czyta.
 - **Postęp do UI:** downloader woła module-level `update(fileName, percentage, downloaded, state, speed)`.
-  `tui/trackers.py::setup_downloader_mocking` **monkeypatchuje** `update` na `custom_dl_update`, który
-  zapisuje do in-process `DownloadProgressTracker` (`dl_tracker`). Auto-potwierdza dialogi
+  `tui/trackers.py::setup_downloader_mocking` rejestruje `custom_dl_update` jako listener
+  postępu. SQLite oraz in-process `DownloadProgressTracker` (`dl_tracker`) otrzymują te
+  same stany i liczbę bajtów. Auto-potwierdza dialogi
   (`_confirm_download`→True, `_handle_existing_file`→"continue").
 - **Współbieżność:** `BoundedSemaphore(download.max_concurrent)` (dom. 3) — limit równoległych pobrań.
 
@@ -72,10 +77,10 @@ apply_seeding_limits). Konfiguracja: `qbittorrent.url/username/password` (auto-c
 
 - `tui/screens/download.py::DownloadScreen` — rozwiązuje (z pętlą kandydatów + opcjonalny filtr
   polskiej ścieżki audio przez `probe_media_streams`/ffprobe), woła `download(..., blocking=True)`.
-  `escape` = anuluj (flaga `self.cancelled` sprawdzana między próbami).
+  `escape` = anuluj (callback `cancel_cb` dociera do HTTP/HLS/DASH; `re_resolve_cb` odświeża URL HTTP).
 - `tui/screens/downloads.py::DownloadsScreen` — lista aktywnych/historii (DataTable, odświeżanie 1s),
-  czyta `dl_tracker`. (Interaktywne wznów/anuluj po restarcie = możliwy przyszły rozwój — DB `download_manager`
-  jest zamrożona na „queued" w trybie TUI, bo `update` jest zmonkeypatchowany tylko do trackera.)
+  odtwarza historię SQLite do `dl_tracker`. Zadania przerwane restartem są `stopped`.
+  Klawisze `s`/`c` zatrzymują/wznawiają wybrany transfer; wznowienie pracuje poza wątkiem UI.
 
 ## 6. Ustawienia istotne dla pobierania/odtwarzania
 

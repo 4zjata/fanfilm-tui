@@ -64,6 +64,8 @@ class JWOffer(TypedDict):
     package: JWPackage
     standardWebURL: NotRequired[str]
     deeplinkRoku: NotRequired[str]
+    audioLanguages: NotRequired[list[str]]
+    subtitleLanguages: NotRequired[list[str]]
 
 
 class JWOffers(TypedDict):
@@ -363,6 +365,50 @@ class JustWatchClient:
                 None,
             )
             return ep['id'] if ep else None
+        except (KeyError, TypeError, StopIteration):
+            return None
+
+    def find_episode_node_id_by_absolute(
+        self,
+        show_path: JWPath,
+        abs_episode: int,
+    ) -> JWNodeId | None:
+        """
+        Return the JustWatch node ID for the *abs_episode*-th episode overall,
+        walking JustWatch's own seasons in order and cumulatively subtracting
+        each season's episode count.
+
+        Use this instead of find_episode_node_id() when the caller's season
+        numbering isn't guaranteed to match JustWatch's own season split —
+        e.g. anime where TMDB groups every cour into one continuous season
+        but JustWatch (mirroring Crunchyroll-style cour splits) lists them as
+        several separate seasons. abs_episode should be the show's absolute
+        episode number (FFItem.absolute_episode_number()), which is already
+        cumulative across TMDB's own seasons the same way — so as long as
+        both sides agree on the underlying episode order (just grouped into
+        seasons differently), this lands on the right episode either way.
+        """
+        try:
+            api = self._get_api_en()
+            show_resp = api.get_title(show_path)
+            seasons: list[JWSeason] = show_resp['url']['node']['seasons']
+            seasons = sorted(
+                (s for s in seasons if s.get('content', {}).get('seasonNumber') is not None),
+                key=lambda s: s['content']['seasonNumber'],
+            )
+            remaining = abs_episode
+            for season_item in seasons:
+                season_path: JWPath = season_item['content']['fullPath']
+                season_resp = api.get_title(season_path)
+                episodes: list[JWEpisode] = season_resp['url']['node']['episodes']
+                if remaining <= len(episodes):
+                    ep = next(
+                        (e for e in episodes if e.get('content', {}).get('episodeNumber') == remaining),
+                        None,
+                    )
+                    return ep['id'] if ep else None
+                remaining -= len(episodes)
+            return None
         except (KeyError, TypeError, StopIteration):
             return None
 

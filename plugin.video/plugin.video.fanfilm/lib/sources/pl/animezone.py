@@ -283,7 +283,8 @@ class source:
                 alias_cleans.add(cleantitle.normalize(t).replace('  ', ' ').lower())
 
         return self._do_search(search_titles, alias_cleans, season, local_ep,
-                               kitsu_title=kitsu_title, cour_year=cour_year)
+                               kitsu_title=kitsu_title, cour_year=cour_year,
+                               is_sequel=cour['kitsu_id'] != cours[0]['kitsu_id'])
 
     def _build_alias_cleans(self, titles: List[str], aliases: list[SourceTitleAlias] | None) -> Set[str]:
         """Build a set of normalized titles for comparing against search results."""
@@ -303,7 +304,7 @@ class source:
 
     def _do_search(self, titles: List[str], alias_cleans: Set[str], season: Optional[str],
                    target_ep: int, kitsu_title: Optional[str] = None,
-                   cour_year: Optional[str] = None) -> Optional[str]:
+                   cour_year: Optional[str] = None, is_sequel: bool = False) -> Optional[str]:
         """
         Runs queries against animezone search and returns episode URL.
         titles       — list of titles to search (order = priority)
@@ -312,12 +313,18 @@ class source:
         target_ep    — local episode number (already resolved)
         kitsu_title  — Kitsu title for base-norm matching
         cour_year    — year from cour start_date for disambiguation
+        is_sequel    — cour is not the show's first one: show-level aliases and the bare
+                       base title point at season 1, so neither may be used as a fallback
         """
         titles = [t for t in titles if t]
         titles = list(dict.fromkeys([t.lower() for t in titles]))
 
         base_title, _ = kitsu_api.strip_season_suffix(kitsu_title) if kitsu_title else (None, None)
-        base_norm = kitsu_api.normalize_romaji(base_title) if base_title else None
+        base_norm = kitsu_api.normalize_series_title(base_title) if base_title else None
+        kitsu_norm = kitsu_api.normalize_series_title(kitsu_title) if kitsu_title else None
+        kitsu_season = kitsu_api.series_season(kitsu_norm) if kitsu_norm else None
+        # Kitsu fallback is kept until all queries are done — a later query may still give an exact match
+        fallback_url = fallback_title = None
 
         fflog(f'_do_search: titles={titles} target_ep={target_ep} cour_year={cour_year}')
 
@@ -367,11 +374,9 @@ class source:
 
             # Kitsu path: exact → year → fallback
             if base_norm:
-                kitsu_norm = kitsu_api.normalize_romaji(kitsu_title)
-                fallback_url = fallback_title = None
                 for link, name in zip(links, names):
                     full_title = re.sub(r'<[^>]+>', '', name).strip()
-                    result_norm = kitsu_api.normalize_romaji(full_title)
+                    result_norm = kitsu_api.normalize_series_title(full_title)
                     if not result_norm.startswith(base_norm):
                         continue
                     ep_url = (self.base_link
@@ -387,11 +392,12 @@ class source:
                     if cour_year and res_year == cour_year:
                         fflog(f'kitsu match (year {cour_year}): "{full_title}" -> {ep_url}')
                         return [ep_url] if season is None else ep_url
-                    if fallback_url is None:
+                    # 3. Fallback: same season number; a sequel never falls back to the bare season-1 title
+                    if (fallback_url is None and kitsu_api.series_season(result_norm) == kitsu_season
+                            and not (is_sequel and result_norm == base_norm)):
                         fallback_url, fallback_title = ep_url, full_title
-                if fallback_url:
-                    fflog(f'kitsu match (fallback): "{fallback_title}" -> {fallback_url}')
-                    return [fallback_url] if season is None else fallback_url
+                if fallback_url or is_sequel:
+                    continue
 
             for link, name in zip(links, names):
                 try:
@@ -429,6 +435,10 @@ class source:
                 except Exception as ex:
                     fflog(f'exception on "{name}": {ex}')
                     continue
+
+        if fallback_url:
+            fflog(f'kitsu match (fallback): "{fallback_title}" -> {fallback_url}')
+            return [fallback_url] if season is None else fallback_url
 
         fflog('no match')
         return None

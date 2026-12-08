@@ -14,19 +14,34 @@ Klient usługi: poza Kodi domyślny jest in-process FakeServiceClient
 """
 import os
 import sys
+import argparse
+from importlib.resources import files
 from pathlib import Path
 
 # --- Environment Setup ---
 os.environ['FF_FAKE'] = '1'
 os.environ['FF_TUI_ENABLE_CACHE'] = '1'
 REPO_ROOT = Path(__file__).resolve().parent.parent
+_profile_parser = argparse.ArgumentParser(add_help=False)
+_profile_parser.add_argument('-K', '--kodi-path')
+_profile_args, _ = _profile_parser.parse_known_args(sys.argv[1:])
+_explicit_profile = os.environ.get('FF_PROFILE_DIR') or (_profile_args.kodi_path or '').split(os.pathsep)[0]
+if _explicit_profile:
+    PROFILE_DIR = Path(_explicit_profile).expanduser().resolve()
+else:
+    _legacy_profiles = (REPO_ROOT / 'plugin.video', Path.home() / '.kodi')
+    PROFILE_DIR = next((p for p in _legacy_profiles if (p / 'userdata/addon_data/plugin.video.fanfilm/settings.xml').is_file()),
+                       Path(os.environ.get('XDG_DATA_HOME', Path.home() / '.local/share')) / 'fanfilm')
+os.environ['FF_PROFILE_DIR'] = str(PROFILE_DIR)
+PROFILE_DIR.mkdir(parents=True, exist_ok=True, mode=0o700)
+(PROFILE_DIR / 'userdata/addon_data/plugin.video.fanfilm').mkdir(parents=True, exist_ok=True, mode=0o700)
 
 # Save real streams
 real_stdout = sys.__stdout__
 real_stderr = sys.__stderr__
 
 # Redirect standard output and error to log file
-log_path = REPO_ROOT / 'fanfilm_tui.log'
+log_path = PROFILE_DIR / 'fanfilm_tui.log'
 os.environ['FF_LOG_PATH'] = str(log_path)
 try:
     log_file = open(log_path, 'a', encoding='utf-8', buffering=1)
@@ -40,6 +55,8 @@ except Exception:
     sys.stderr = DummyWriter()
 
 ADDON_DIR = REPO_ROOT / 'plugin.video' / 'plugin.video.fanfilm'
+if not ADDON_DIR.is_dir():
+    ADDON_DIR = Path(str(files('fanfilm_core')))
 sys.path.insert(0, str(ADDON_DIR))
 
 import lib  # noqa: E402  (dokłada lib/3rd i lib/native/kodi_shim do sys.path)

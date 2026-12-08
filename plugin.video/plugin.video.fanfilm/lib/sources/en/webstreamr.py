@@ -27,14 +27,22 @@ from lib.ff.source_utils import DEFAULT_UA, append_headers, convert_size, get_ho
 from lib.api import kitsu as kitsu_api
 
 
-# Public webstreamr instances — add new ones here as they appear
+# Public webstreamr instances — add new ones here as they appear.
+# 'main' beamup deployment (webstreamrmbg.baby-beamup.club) returns 0 streams for
+# every title (stale deploy); '-dev' branch build works, so we use that instead.
+# hdhub.thevolecitor.qzz.io is a separate Stremio addon (HdHub), kept because it
+# speaks the same stream/{type}/{id}.json protocol and actually returns results.
 _WEBSTREAMR_INSTANCES = [
-    'https://87d6a6ef6b58-webstreamrmbg.baby-beamup.club',
+    'https://87d6a6ef6b58-webstreamrmbg-dev.baby-beamup.club',
     'https://hdhub.thevolecitor.qzz.io',
 ]
-_WEBSTREAMR = _WEBSTREAMR_INSTANCES[0]
 
 _HEADERS = {'User-Agent': DEFAULT_UA, 'Accept': 'application/json'}
+
+# Shared so repeated calls to the same instance reuse one TCP/TLS connection
+# instead of each opening and tearing down its own (lib.ff.requests.get() does
+# that per call otherwise). Session objects are thread-safe for concurrent use.
+_session = requests.Session()
 
 _RE_VIDEO = re.compile(r'\.(mkv|mp4|avi|ts|m4v)$', re.IGNORECASE)
 _RE_HOSTER = re.compile(r'🔗\s*([^\n\r(]+)')
@@ -155,7 +163,7 @@ class source:
     def _fetch_from_instance(instance: str, path: str, headers: dict) -> List[tuple]:
         try:
             api_url = f"{instance}/{path}"
-            resp = requests.get(api_url, headers=headers, timeout=15)
+            resp = _session.get(api_url, headers=headers, timeout=15)
             if resp.status_code != 200:
                 fflog(f"HTTP {resp.status_code}, skipping {instance}")
                 return []
@@ -211,6 +219,20 @@ class source:
 
         # 4KHDHub "Server" variants are .mkv.zip archives — Kodi can't unpack in-flight
         if url.lower().split('?', 1)[0].endswith('.zip'):
+            return None
+
+        # HubCloud (via /extract/) never plays: the extractor lands on gamerxyt.com's
+        # "Link Generator" HTML gateway (real download URL is only revealed client-side
+        # by JS, in a `link=` query param, after a fake countdown) instead of the final
+        # file — and even that final URL (video-downloads.googleusercontent.com) ignores
+        # Range requests (always 200, never 206), so it wouldn't be seekable anyway.
+        if 'hubcloud' in url.lower():
+            return None
+
+        # R2 signed URLs (r2.cloudflarestorage.com) from this webstreamr instance come
+        # back 403 Forbidden by the time Kodi opens them (expired/invalid signature) —
+        # unlike the public r2.dev bucket links, which work fine.
+        if 'r2.cloudflarestorage.com' in url.lower():
             return None
 
         # WebStreamrMBG bug: extract URLs have truncated hostname without .baby-beamup.club
@@ -272,9 +294,12 @@ class source:
         # Use description as filename (contains all metadata: title, quality, format, audio)
         if not filename and description:
             lines = description.split('\n')
-            # Remove "Hindi" if language is EN
+            # An EN track bundled with Hindi (or any other non-Western dub) is still
+            # just EN for a PL/EN audience - drop both markers so sources.py's shared
+            # "MULTI" auto-detection (which scans this text) doesn't misfire and
+            # relabel the source as multi-language.
             if language == 'en':
-                lines = [re.sub(r'\bHindi\b', '', line, flags=re.IGNORECASE).strip() for line in lines]
+                lines = [re.sub(r'\bHindi\b|\bMulti\b', '', line, flags=re.IGNORECASE).strip() for line in lines]
             # Remove trailing pipes and clean up empty lines
             lines = [re.sub(r'[|\s]+$', '', line).strip() for line in lines]
             filename = ' | '.join([line for line in lines if line])

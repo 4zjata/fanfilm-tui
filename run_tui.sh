@@ -1,15 +1,16 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
 
-DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-cd "$DIR"
+FANFILM_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
+cd "$FANFILM_DIR"
 
-if [ ! -d ".venv" ]; then
-    echo "Tworzenie izolowanego środowiska wirtualnego (venv)..."
-    python3 -m venv .venv
-    echo "Instalowanie fanfilm-tui (pip install -e .)..."
-    .venv/bin/pip install -U pip
-    .venv/bin/pip install -e ".[dev]"
+if command -v uv >/dev/null 2>&1; then
+    exec uv run --frozen fanfilm-tui "$@"
 fi
 
-exec .venv/bin/python fanfilm_tui.py "$@"
+if [ -x .venv/bin/python ]; then
+    exec .venv/bin/python fanfilm_tui.py "$@"
+fi
+
+echo "Install uv and run 'uv sync --frozen', or install fanfilm-tui with Python 3.12+." >&2
+exit 1

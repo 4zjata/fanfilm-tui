@@ -27,6 +27,7 @@ from lib.ff.source_utils import ShowData, show_data_asdict, ShowDataDict
 from lib.ff.client import parseDOM
 from lib.ff.settings import settings
 from lib.ff.log_utils import fflog, fflog_exc
+from lib.kolang import L
 from lib.ff.item import FFItem
 
 # ─── source ──────────────────────────────────────────────────────────────────────
@@ -230,13 +231,13 @@ class source:
         self.init()
         if not candidates:
             return []
-        
+
         sources_list = []
         for candidate in candidates:
             try:
                 ctype = candidate.get('type')
                 url = candidate.get('url')
-                
+
                 if ctype == 'premium':
                     parsed = self._parse_cloudvodi_url(url)
                     if not parsed:
@@ -294,7 +295,7 @@ class source:
                         })
             except Exception:
                 fflog_exc()
-        
+
         return sources_list
 
     def resolve(self, url: str) -> Optional[str]:
@@ -341,9 +342,9 @@ class source:
 
         if self.EMBED_DOMAIN not in url:
             return url
-        
+
         try:
-            resp = requests.get(url, verify=False, headers={
+            resp = requests.get(url, verify=False, timeout=15, headers={
                 'User-Agent': self.USER_AGENT,
                 'Referer': self.base_link + '/',
             })
@@ -393,7 +394,7 @@ class source:
 
             response = self.session.post(self.login_link, data=login_data, headers=headers, verify=False)
             is_ok = 'guest: false' in response.text or response.status_code == 302
-            
+
             if is_ok:
                 cookie_dict = self.session.cookies.get_dict()
                 cache.cache_insert('filman_session_cookies', json.dumps(cookie_dict), control.providercacheFile)
@@ -404,6 +405,7 @@ class source:
             if "nieprawidłowy kod Cap" in response.text:
                 fflog('login: failed — Captcha detected')
             fflog(f"login: failed — status={response.status_code} snippet: {response.text[:200]!r}")
+            control.groupedInfoDialog('filman_login_failed', L(32849, 'Login failed'), heading='Filman', icon='ERROR')
         except Exception:
             fflog_exc()
         return False
@@ -574,7 +576,7 @@ class source:
             if any(part in alias_cleans for part in candidate['title_parts_clean']):
                 return (candidate['href'], candidate['full_title'])
         for candidate in candidates:
-            if any(source_utils._levenshtein(part, search_clean) <= 3 for part in candidate['title_parts_clean']):
+            if any(source_utils._levenshtein(part, search_clean) <= 2 for part in candidate['title_parts_clean']):
                 return (candidate['href'], candidate['full_title'])
         return None
 

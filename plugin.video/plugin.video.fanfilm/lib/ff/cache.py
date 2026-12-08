@@ -22,7 +22,7 @@ import json
 import os
 import re
 import time
-from ast import literal_eval
+from .utils import literal_eval  # thread-safe (py3.11 gh-106905)
 
 try:
     from sqlite3 import OperationalError

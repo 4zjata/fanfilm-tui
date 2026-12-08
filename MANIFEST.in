@@ -1,0 +1,8 @@
+include LICENSE THIRD_PARTY_NOTICES.md README.md uv.lock upstream.json Makefile run_tui.sh
+recursive-include licenses *.txt
+recursive-include docs *.md
+recursive-include docs *.json
+recursive-include scripts *.py
+recursive-include tests *.py *.json
+global-exclude *.pyc *.pyo *.so
+prune **/__pycache__

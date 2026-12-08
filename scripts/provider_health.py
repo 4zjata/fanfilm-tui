@@ -156,27 +156,29 @@ def run_title(kind: str, *, timeout: int, resolve_n: int, force_all: bool, only:
         except Exception as exc:  # harness must never crash on one title
             sys.stderr.write(f"[{kind}] get_sources raised: {exc!r}\n")
         reports = dict(sf.provider_reports)
+        # Keep the same provider selection while resolving. Restoring force-all
+        # before getConstants would drop disabled/fork providers and report
+        # their perfectly valid links as resolution failures.
+        resolve_stats: dict[str, tuple[int, int]] = {}
+        if resolve_n > 0 and sf.sources:
+            by_provider: dict[str, list] = {}
+            for src in sf.sources:
+                by_provider.setdefault(src.provider, []).append(src)
+            for prov, srcs in by_provider.items():
+                ok = 0
+                tried = 0
+                for src in srcs[:resolve_n]:
+                    tried += 1
+                    try:
+                        sf.getConstants(ffitem=src.ffitem)
+                        if sf.resolve_source(src):
+                            ok += 1
+                    except Exception:
+                        pass
+                resolve_stats[prov] = (ok, tried)
     finally:
         # never leave global scrape flags mutated (important for the pytest wrapper)
         sources.SKIP_SOURCE_CACHE, sources.FORCE_ALL_PROVIDERS, sources.DEBUG_SINGLE_PROVIDER = _saved
-
-    resolve_stats: dict[str, tuple[int, int]] = {}
-    if resolve_n > 0 and sf.sources:
-        by_provider: dict[str, list] = {}
-        for src in sf.sources:
-            by_provider.setdefault(src.provider, []).append(src)
-        for prov, srcs in by_provider.items():
-            ok = 0
-            tried = 0
-            for src in srcs[:resolve_n]:
-                tried += 1
-                try:
-                    sf.getConstants(ffitem=src.ffitem)
-                    if sf.resolve_source(src):
-                        ok += 1
-                except Exception:
-                    pass
-            resolve_stats[prov] = (ok, tried)
 
     return label, reports, resolve_stats
 

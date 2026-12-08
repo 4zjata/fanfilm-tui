@@ -512,8 +512,11 @@ class MediaRequest:
                 respapp.append('credits')
             if const.media.aliases_service == 'tmdb':
                 respapp.append('alternative_titles')
-        elif details & InfoDetails.AGGREGATE_CREDITS and ref.real_type in ('show', 'season') and 'aggregate_credits' not in respapp:
-            respapp.append('aggregate_credits')
+        elif details & InfoDetails.AGGREGATE_CREDITS:
+            if ref.real_type in ('show', 'season') and 'aggregate_credits' not in respapp:
+                respapp.append('aggregate_credits')
+            elif ref.real_type in ('movie', 'episode') and 'credits' not in respapp:
+                respapp.append('credits')
         if details & InfoDetails.IMAGES:
             if imode in (GetImageMode.APPEND, GetImageMode.APPEND_EN, GetImageMode.APPEND_LANG, GetImageMode.PULL):
                 respapp.append('images')
@@ -1672,7 +1675,7 @@ class TmdbApi:
             data = req(path, params=par, append=r_append)
             data['_ref'] = ref
             data['_type'] = rtype
-            last_season_number = max(z['season_number'] for z in data.get('seasons', ())) if ref.is_show else 0
+            last_season_number = max((z['season_number'] for z in data.get('seasons', ())), default=0) if ref.is_show else 0
             # obtain all seasons
             if last_season_number and options & SkelOptions.SHOW_ALL_SEASONS:
                 for s_nums in batched(range(append_season_number, last_season_number), const.tmdb.append_to_response_limit):

@@ -55,6 +55,7 @@ class source:
         self.UA = 'playerTV/2.2.2 (455) (Linux; Android 8.0.0; Build/sdk_google_atv_x86) net/sdk_google_atv_x86userdebug 8.0.0 OSR1.180418.025 6695156 testkeys'
         self.device_uid = self._code_gen(16)
         self.uid = self._code_gen(32)
+        self.session = requests.Session()
 
     # ── public api ─────────────────────────────────────────────────────────
 
@@ -118,11 +119,11 @@ class source:
             return url
         try:
             _, item_id, item_type = url.split('|')
-            item_data = requests.get(f"{self.api_url}product/vod/{item_id}",
+            item_data = self.session.get(f"{self.api_url}product/vod/{item_id}",
                                      headers=self._headers(), cookies=self._cookies(),
                                      params={'4K': 'true', 'platform': self.platform}).json()
             tid = item_data['shareUrl'].replace(self.base_url, '').replace(',', '_').replace('-', '_').replace('/', '_')
-            playlist_data = requests.get(f"{self.api_url}item/{item_id}/playlist",
+            playlist_data = self.session.get(f"{self.api_url}item/{item_id}/playlist",
                                          headers=self._headers(), cookies=self._cookies(),
                                          params={'type': 'MOVIE', 'page': tid, '4K': 'true', 'platform': self.platform, 'version': '3.1'}).json()
             if playlist_data.get('code'):
@@ -249,7 +250,7 @@ class source:
         for t in titles:
             # fflog(f"searching series for title '{t}'")
             try:
-                resp = requests.get(
+                resp = self.session.get(
                     self.api_url+'item/search',
                     headers=self._headers(),
                     cookies=self._cookies(),
@@ -294,7 +295,7 @@ class source:
     def _get_episodes(self, series_id, season, episode, episode_title=None):
         # fflog(f"_get_episodes called for series {series_id}, season {season}, episode {episode}, episode_title={episode_title!r}")
         try:
-            resp = requests.get(
+            resp = self.session.get(
                 f"{self.api_url}product/vod/serial/{series_id}/season/list",
                 headers=self._headers(),
                 cookies=self._cookies(),
@@ -313,7 +314,7 @@ class source:
                 return []
 
             season_id = target.get('id')
-            resp = requests.get(
+            resp = self.session.get(
                 f"{self.api_url}product/vod/serial/{series_id}/season/{season_id}/episode/list",
                 headers=self._headers(),
                 cookies=self._cookies(),
@@ -359,7 +360,7 @@ class source:
         for q in search_titles:
             try:
                 fflog(f'query: {q!r}')
-                resp = requests.get(self.api_url+'item/search', headers=self._headers(), cookies=self._cookies(),
+                resp = self.session.get(self.api_url+'item/search', headers=self._headers(), cookies=self._cookies(),
                                     params={'4K': 'true', 'platform': self.platform, 'keyword': q, 'episodes': 'true'})
                 if resp.status_code != 200:
                     continue

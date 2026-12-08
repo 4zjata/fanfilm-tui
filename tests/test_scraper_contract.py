@@ -30,9 +30,14 @@ def _assert_sources_shape(items):
 
 
 def test_docchi_chain():
+    from lib.defs import MediaRef, VideoIds
+    from lib.ff.info import ffinfo
     from lib.sources.pl.docchi import source as docchi_source
     p = docchi_source()
-    p.ffitem = _FakeFFItem()
+    # Kitsu's cour mapping needs dates and absolute episode numbering from a
+    # real episode, as provided by the TUI (Frieren's TMDB series is 209867).
+    p.ffitem = ffinfo.get_item(MediaRef('show', VideoIds.ffid_from_tmdb_id(209867), season=1, episode=1))
+    assert p.ffitem is not None and p.ffitem.show_item is not None
     url = p.tvshow('', '', 'Sousou no Frieren', 'Frieren: Beyond Journey\'s End', [], '2023')
     assert url, 'docchi.tvshow nie znalazł serii'
     ep = p.episode(url, '', '', '', '', '1', '1')

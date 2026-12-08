@@ -13,12 +13,11 @@ Nie wymaga auth ani sesji.
 
 from __future__ import annotations
 
-import re
 from typing import ClassVar, Dict, List, Optional, Tuple, TYPE_CHECKING
-from urllib.parse import urlencode, parse_qs, urlparse
+from urllib.parse import urlencode, parse_qs
 
 from lib.ff import requests
-from lib.ff.source_utils import FF_UA, append_headers
+from lib.ff.source_utils import FF_UA, append_headers, parse_hls_variants
 from lib.ff.log_utils import fflog, fflog_exc
 
 if TYPE_CHECKING:
@@ -42,10 +41,6 @@ _STREAM_HEADERS: Dict[str, str] = {
 
 _SCHEME = 'vaplayer://'
 
-_RE_STREAM = re.compile(
-    r'#EXT-X-STREAM-INF:[^\n]*RESOLUTION=(\d+)x\d+[^\n]*\n(\S+)',
-    re.MULTILINE,
-)
 _WIDTH_TO_QUALITY: List[Tuple[int, str]] = [
     (3840, '4K'),
     (2560, '1440p'),
@@ -138,16 +133,11 @@ class source:
             resp = self.session.get(master_url, timeout=10)
             if not resp.ok:
                 return []
-            parsed = urlparse(master_url)
-            cdn_base = f'{parsed.scheme}://{parsed.netloc}'
             items = []
-            for match in _RE_STREAM.finditer(resp.text):
-                width = int(match.group(1))
-                path = match.group(2).strip()
+            for width, _height, full_url in parse_hls_variants(resp.text, master_url):
                 quality = _width_to_quality(width)
                 if not quality:
                     continue
-                full_url = (cdn_base + path) if path.startswith('/') else path
                 items.append(_make_item(quality,
                                         f'isa+{full_url}{append_headers(_STREAM_HEADERS)}'))
             return items

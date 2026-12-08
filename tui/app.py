@@ -216,7 +216,7 @@ class FanFilmApp(App):
             settings.set("torrent.engine", "qbittorrent")
         if not settings.getString("qbittorrent.url"):
             settings.set("qbittorrent.url", "http://localhost:8080")
-        if not settings.getString("torrent.buffering_threshold") or settings.getString("torrent.buffering_threshold") == "1.0":
+        if not settings.getString("torrent.buffering_threshold"):
             settings.set("torrent.buffering_threshold", "5.0")
         
         if not settings.getString("qbittorrent.username"):
@@ -240,8 +240,10 @@ class FanFilmApp(App):
         if not settings.getString("movie.download.path") or not settings.getString("tv.download.path"):
             path = os.path.abspath("./downloads")
             os.makedirs(path, exist_ok=True)
-            settings.set("movie.download.path", path)
-            settings.set("tv.download.path", path)
+            if not settings.getString("movie.download.path"):
+                settings.set("movie.download.path", path)
+            if not settings.getString("tv.download.path"):
+                settings.set("tv.download.path", path)
             settings.set("downloads", "true")
             settings.set("download.show_manager", "false")
 
@@ -250,34 +252,13 @@ class FanFilmApp(App):
             settings.set("providers.lang", "Polish+English")
             lang = "Polish+English"
 
-        ENGLISH_PROVIDERS = [
-            "african", "animerealms", "dahmermovies", "embed2", "filmlinks4u", 
-            "goojara", "multivid", "onlyflix", "seadex", "streamimdb", "torrentio", "torrentio_anime", "videasy", 
-            "vidlink", "vidzee", "vixsrc", "vsembed_vidsrc", "webstreamr", "yesmovies"
-        ]
-        POLISH_PROVIDERS = [
-            "adapterpl", "animezone", "bajeczki24", "cda", "cdahd", "desuonline", 
-            "docchi", "dramaclub24", "dramaqueen", "ekinotv", "filman", "filmoteka", 
-            "frixysubs", "ninateka", "obejrzyj_filmy", "ogladajcc", "rapideo_nopremium_twojlimit", 
-            "shinden", "starekino", "tb7_xt7", "tvpvod", "vestroiakr", "vodpl", 
-            "wrzucaj", "youtube_channels", "zaluknijcc"
-        ]
-
-        if lang == "Polish":
-            for p in ENGLISH_PROVIDERS:
-                settings.set(f"provider.{p}", "false")
-            for p in POLISH_PROVIDERS:
-                settings.set(f"provider.{p}", "true")
-        elif lang == "English":
-            for p in ENGLISH_PROVIDERS:
-                settings.set(f"provider.{p}", "true")
-            for p in POLISH_PROVIDERS:
-                settings.set(f"provider.{p}", "false")
-        else: # Polish+English
-            for p in ENGLISH_PROVIDERS:
-                settings.set(f"provider.{p}", "true")
-            for p in POLISH_PROVIDERS:
-                settings.set(f"provider.{p}", "true")
+        # Provider definitions supply defaults; only fork-only/missing settings
+        # need initialization. Language filtering happens during scraping.
+        from lib.sources import scan_source_modules
+        for provider in scan_source_modules(ffitem=None):
+            key = f"provider.{provider.name}"
+            if not settings.getString(key):
+                settings.set(key, "true")
 
     def _handle_exception(self, error):
         """Global crash guard.
@@ -327,6 +308,8 @@ class FanFilmApp(App):
         self.cf_server.start()
         
         self.setup_settings()
+        self.refresh_provider_tokens()
+        self.set_interval(300, self.refresh_provider_tokens)
         
         # Load theme from settings
         theme_val = settings.getString("tui.theme")
@@ -348,6 +331,12 @@ class FanFilmApp(App):
             self.cf_server.stop()
         if hasattr(self, 'discord_rpc') and self.discord_rpc:
             self.discord_rpc.shutdown()
+
+    @staticmethod
+    def refresh_provider_tokens():
+        """Run the upstream Netmirror maintenance hook without Kodi's service."""
+        from lib.sources.en.netmirror import source
+        source.ensure_usertoken_fresh()
 
     def action_command_palette(self) -> None:
         if self.use_command_palette and not CommandPalette.is_open(self):

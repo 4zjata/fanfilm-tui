@@ -176,7 +176,7 @@ class source:
             return None
 
         kitsu_title = cour['title']
-        kitsu_norm = kitsu_api.normalize_romaji(kitsu_title)
+        kitsu_norm = kitsu_api.normalize_series_title(kitsu_title)
         fflog(f'frixysubs/kitsu: cour="{kitsu_title}" local_ep={local_ep}')
 
         control.sleep(200)
@@ -219,7 +219,7 @@ class source:
             if res_year and tmdb_year and res_year != tmdb_year:
                 continue
 
-            anime_norm = kitsu_api.normalize_romaji(anime_title)
+            anime_norm = kitsu_api.normalize_series_title(anime_title)
 
             # 1. PRIORITY: Exact match
             if anime_norm == kitsu_norm:
@@ -229,6 +229,10 @@ class source:
             anime_words = set(anime_norm.split())
             if res_year and res_year in anime_words:
                 anime_words.remove(res_year)
+
+            # "... Ken" is a subset of "... Ken 4th Season" — a different season number is another series
+            if kitsu_api.series_season(anime_norm) != kitsu_api.series_season(kitsu_norm):
+                continue
 
             if kitsu_words.issubset(anime_words) or anime_words.issubset(kitsu_words):
                 # 2. PRIORITY: Matching year

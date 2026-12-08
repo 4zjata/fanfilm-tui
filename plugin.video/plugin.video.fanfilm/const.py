@@ -202,7 +202,7 @@ const.core.netcache.redis.ttl_offset = 3600
 # --- Media (general) ---
 
 # Service to get media details (tmdb, trakt).
-const.media.aliases_service = 'trakt'
+const.media.aliases_service = 'tmdb'
 # Default media request info details, see ffinfo.get_items().
 const.media.info_details = 'DEFAULT, SEASON_EPISODES, EPISODE_EN'
 
@@ -722,7 +722,8 @@ const.indexer.details.show_episode_groups = True
 # Content view type for videos in details folder.
 const.indexer.details.videos.view = 'studios'
 
-# Crew details in details folder (.../info). AGGREGATE_CREDITS works only for show, ignored otherwise.
+# Crew details in details folder (.../info). AGGREGATE_CREDITS fetches aggregate_credits for
+# show/season and plain credits for movie/episode (see create_append_to_response()).
 const.indexer.details.credits.info_details = 'INFO_LANG, COMMON_DETAILS, AGGREGATE_CREDITS, IMAGES, TRANSLATIONS'
 
 # -- Directories: stump idexers
@@ -1057,6 +1058,8 @@ const.trakt.sync.alien.plugins = {
 const.trakt.auth.auto = False
 #: Trakt.tv auth link QR-Code scale.
 const.trakt.auth.qrcode.size = 20
+#: Timeout in seconds of token refresh done by the service (plugin waits for it, refresh could wait for Retry-After up to 60s).
+const.trakt.auth.service_timeout = 90
 
 # Number of tries to send request to trakt.tv.
 const.trakt.connection.try_count = 3
@@ -1168,10 +1171,7 @@ const.sources.rules = {
     SourcePattern(hosting='player', platform='android'): SourceAttribute(play='direct'),
     SourcePattern(hosting='lulustream', platform=R('android|windows')): SourceAttribute(play='direct'),
     # providers on Kodi 22+
-    SourcePattern(provider='wizjacc', kodi=Expr('< 22')): False,
-    SourcePattern(provider='netmirror', kodi=Expr('< 22')): False,
-    SourcePattern(provider='vidsrc', kodi=Expr('< 22')): False,
-    SourcePattern(provider='vsembed', kodi=Expr('< 22')): False,
+    # SourcePattern(provider='ecample_of_only_kodi_22_scraper', kodi=Expr('< 22')): False,
 }
 
 # Dictionary for franchise names to check in sources.
@@ -1221,6 +1221,9 @@ const.sources.language_order = (
 # Media info details for searching sources (used in providers).
 const.sources.info_details = '+SHOW_SEASONS'
 
+# Prefer maintained FanFilm resolver implementations, then try ResolveURL.
+const.sources.local_resolvers = True
+
 # Translations for providers names.
 const.sources.translations.providers = {
     'pl-PL': {
@@ -1248,34 +1251,36 @@ const.sources.giptv.index_max_age_h = 24
 # Choose domain for ekino https://ekino.ws or https://ekino-tv.pl
 const.sources.ekinotv.domain = "https://ekino.ws"
 
-# tb7/xt7 fot before season number.
-# If True, add dot before season number (e.g. ".s01")
-const.sources.xtb7.dot_before_season = True
+# ----- tb7 / xt7 / gb7 -----
 
-# tb7/xt7 space before season number.
-const.sources.xtb7.space_before_season = False
+# Separators placed between the show title and the episode marker, in priority order.
+# '.' -> "office.s02e05" (xt7 word search), ' ' -> "office_s02e05%" (xt7 prefix search).
+# The first one is used for every episode query; the next ones only fill the query
+# budget left over (e.g. when the local title equals the original one).
+const.sources.xtb7.episode_separators = (' ', '.')
 
-# tb7/xt7 max number of search queries for shows.
-# 1: Original title + episode  (EN+ep — catches most files)
-# 2: Local title + episode     (PL+ep — catches PL-named files, skipped if PL==EN)
-# --- fallback stages (redundant in most cases, enable if above miss something) ---
-# 3: Original title + season   (EN+season)
-# 4: Local title + season      (PL+season)
-# 5: Original title only       (EN only)
-# 6: Local title only          (PL only)
-const.sources.xtb7.max_show_search_queries = 2
+# Max number of HTTP search queries for one episode, taken in this priority order
+# (measured: each next one finds fewer new files):
+#   original title + episode, local title + episode (skipped if PL == EN),
+#   local title alone, the episode queries with the next separator(s),
+#   original title alone, original / local title + season.
+# Up to search_sessions queries run in parallel (one round, ~2 s); more add rounds.
+const.sources.xtb7.max_show_search_queries = 3
 
-# tb7/xt7 use similarity.
+# Reject a source when its filename is too similar to an already accepted one.
 const.sources.xtb7.similarity_check = False
-
-# tb7/xt7 similarity threshold.
-# If similarity is greater than this value, then the source is considered suitable.
+# Similarity above this value counts as a duplicate.
 const.sources.xtb7.similarity_threshold = 0.94
 
-# tb7/xt7 title replacements.
+# Search title replacements (lowercase title -> query title).
 const.sources.xtb7.title_replacements = {
     "star wars new hope": "star wars",
 }
+
+# Number of logged-in sessions used to run search queries in parallel (1 = one by one).
+# xt7 queues the requests of one session, so every parallel query needs its own login;
+# the cookies are cached (14 days, re-login only when the server rejects the session).
+const.sources.xtb7.search_sessions = 2
 
 
 # Extra debug info for Rapideo / NoPremium / TwojLimit provider.
@@ -1288,12 +1293,6 @@ const.sources.xtb7.debug = False
 const.sources.wrzucaj.debug = False
 # Extra debug info for netmirror provider.
 const.sources.netmirror.debug = False
-
-# tb7/xt7 use two separate login sessions for parallel EN+PL search.
-# When True, a second session is created and logged in independently so that
-# both queries can run at the same time. web_parallel cookies are cached
-# separately so the extra login cost is paid only once per 3 hours.
-const.sources.xtb7.parallel_sessions = True
 
 
 # Use the no_transfer function in source window
@@ -1327,7 +1326,7 @@ const.library.title_language = 'en-US'
 # Media info details for library adding.
 const.library.info_details = '+SHOW_SEASONS'
 # If True, use safe path for library items (replace more characters in title). If false use Kodi safe path (depends on platform).
-const.library.safe_filename = False
+const.library.safe_filename = True
 
 # If True, sync Kodi library (update library) after each batch (but not a batch chunk).
 # if False, sync Kodi library only if no another batch in the queue (sync after batches group).
@@ -1338,7 +1337,12 @@ const.library.service.sync_wait = True
 # Number of items in single chunk for library "add to" operations. Zero means no chunking.
 const.library.service.chunk_size = 50
 # Sleep time in seconds between library "add to" chunks.
-const.library.service.chunk_sleep = 15
+const.library.service.chunk_sleep = 5
+
+# If True, offer the trakt watchlist in the "pick lists to sync" dialog. Off by default: unlike
+# the other services (plain lists, not trackers), trakt drops an item from the watchlist as soon
+# as you start watching it, so a watchlist-sourced sync may silently stop covering a show mid-season.
+const.library.picker.show_trakt_watchlist = False
 
 
 # ----- Dialogues -----
@@ -1525,6 +1529,15 @@ const.tune.service.web_server.port = 8663
 const.tune.service.web_server.verbose = 1
 # Parse cookies from web server and convert them to settings.
 const.tune.service.web_server.cookies = {
+    # --- services ---
+    'www.imdb.com': {  # private lists and modify list and watchlist in IMDB
+        'at-main': 'imdb.at-main',
+        ':user_agent': 'imdb.user_agent',
+        # only present when the FanFilm panel's "Dodaj ... jako imdb.user" button was clicked on a
+        # /user/p.xxx/ profile page - appended (never overwrites; imdb.user may hold several users)
+        ':imdb_user_id': ('imdb.user', 'append'),
+    },
+    # --- sources ---
     'cda-hd.cc': {
         'cf_clearance': 'cdahd.cookies_cf',
         ':user_agent': 'cdahd.user_agent',
@@ -1566,6 +1579,13 @@ const.tune.service.web_server.cookies = {
         'user_token': 'netmirror.cookies_user_token',
         ':user_agent': 'netmirror.user_agent',
     },
+    'p.111477.xyz': {  # "Mint" proxy tool used by lib/sources/en/dahmermovies.py
+        'cf_clearance': 'dahmer111477.cookies_cf',
+        ':user_agent': 'dahmer111477.user_agent',
+    },
+    'netmirror.gg': {  # not an actual cookie - the bypass OTP code scraped from netmirror.gg/tv
+        'otp_code': 'netmirror.otp_code',
+    },
 }
 # Notify if cookies are updated.
 const.tune.service.web_server.update_notification = True
@@ -1578,6 +1598,14 @@ const.tune.misc.qrcode.size = 20
 const.tune.gui.xml_output_filename = 'tmp--{name}'
 # Kodi set XML element value lag (time to do not trust xml value right after set).
 const.tune.gui.set_xml_value_lag = .25
+
+# control.groupedInfoDialog(): seconds of silence before showing a collapsed notification.
+const.tune.notify.debounce = 3.0
+# control.groupedInfoDialog(): max seconds to wait since the first call in a burst.
+const.tune.notify.max_wait = 15.0
+# control.groupedInfoDialog(): min seconds between two notifications (any keys), so they never overlap.
+# infoDialog's default on-screen time is 3s (see infoDialog(time=3000)) + 0.5s buffer.
+const.tune.notify.queue_gap = 3.5
 
 
 # ----------------------------------------------------------------------------- #

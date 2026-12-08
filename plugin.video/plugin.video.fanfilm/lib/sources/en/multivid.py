@@ -18,7 +18,7 @@ from typing import ClassVar, Dict, List, Optional, TYPE_CHECKING
 from urllib.parse import urlencode, parse_qs
 
 from lib.ff import requests
-from lib.ff.source_utils import append_headers, probe_m3u8_quality
+from lib.ff.source_utils import append_headers, probe_m3u8_quality, enc_dec_result
 from lib.ff.log_utils import fflog, fflog_exc
 
 if TYPE_CHECKING:
@@ -30,7 +30,6 @@ _SCHEME = 'multivid://'
 _UA = ('Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
        '(KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36')
 
-_VIDLINK_ENC = 'https://enc-dec.app/api/enc-vidlink'
 _VIDLINK_API = 'https://vidlink.pro/api/b'
 _VIDLINK_HEADERS: Dict[str, str] = {
     'Referer': 'https://vidlink.pro/',
@@ -111,10 +110,7 @@ class source:
         if not tmdb:
             return
         try:
-            r = self.session.get(f'{_VIDLINK_ENC}?text={tmdb}', timeout=10)
-            if not r.ok:
-                return
-            encoded = (r.json() or {}).get('result')
+            encoded = enc_dec_result('enc-vidlink', params={'text': tmdb}, timeout=10)
             if not encoded:
                 return
 

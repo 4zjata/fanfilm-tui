@@ -1,6 +1,8 @@
 # -*- coding: utf-8 -*-
 
 import re
+import base64
+from six import ensure_text
 
 from lib.ff import client, control, source_utils
 from lib.ff.log_utils import LOGDEBUG, LOGERROR, LOGINFO, LOGWARNING, fflog
@@ -443,7 +445,7 @@ def process(hostDict, link, host=None, info=None):
 def rescrape(url, regex=None):  # unused old code saved.
     try:
         html = client.request(
-            link, headers={"User-Agent": client.agent(), "Referer": link}
+            url, headers={"User-Agent": client.agent(), "Referer": url}
         )
         if regex:
             link = re.findall(regex, html)[0]

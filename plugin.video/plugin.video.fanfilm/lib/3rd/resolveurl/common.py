@@ -25,10 +25,10 @@ from resolveurl.lib import pyaes
 
 logger = log_utils.Logger.get_logger()
 addon_path = kodi.get_path()
-plugins_path = os.path.join(addon_path, 'lib', 'resolveurl', 'plugins')
+plugins_path = os.path.join(os.path.dirname(__file__), 'plugins')
 profile_path = kodi.translate_path(kodi.get_profile())
-settings_file = os.path.join(addon_path, 'resources', 'settings.xml')
-settings_path = os.path.join(addon_path, 'resources')
+settings_path = os.path.join(profile_path, 'resolver-definitions')
+settings_file = os.path.join(settings_path, 'settings.xml')
 user_settings_file = os.path.join(profile_path, 'settings.xml')
 addon_version = kodi.get_version()
 kodi_version = kodi.kodi_version()
@@ -37,9 +37,16 @@ set_setting = kodi.set_setting
 open_settings = kodi.open_settings
 has_addon = kodi.has_addon
 i18n = kodi.i18n
+translate_path = kodi.translate_path
 
 # Supported video formats
 VIDEO_FORMATS = kodi.supported_video_extensions()
+
+# QR-Code file
+QR_FILE = kodi.translate_path('special://temp/qr_img.png')
+
+# temporary subtitles file
+VTT_FILE = kodi.translate_path('special://temp/temp_subs.en.vtt')
 
 # Byparr Support
 BP_ENABLED = kodi.get_setting('bp_enable') == 'true'
@@ -58,6 +65,13 @@ def log_file_hash(path):
         py_data = ''
 
     logger.log('%s hash: %s' % (os.path.basename(path), hashlib.md5(py_data).hexdigest()))
+
+
+def make_qr_file(url):
+    import pyqrcode
+    image_url = pyqrcode.create(url)
+    image_url.png(QR_FILE, scale=4.4)
+    return QR_FILE
 
 
 def file_length(py_path, key=''):
@@ -107,3 +121,13 @@ def encrypt_py(plain_text, key):
         cipher_text = ''
 
     return cipher_text
+
+
+def write_subs(subs_file):
+    if kodi_version >= 19.0:
+        with open(VTT_FILE, 'w', encoding='utf-8') as f:
+            f.write(subs_file)
+    else:
+        with open(VTT_FILE, 'w') as f:
+            f.write(subs_file.encode('utf8'))
+    return VTT_FILE

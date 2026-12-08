@@ -19,6 +19,7 @@ from lib.ff import requests, cleantitle, client, control, source_utils
 from lib.ff.source_utils import DEFAULT_UA, ShowData, show_data_asdict, ShowDataDict
 from lib.ff.log_utils import fflog, fflog_exc
 from lib.ff.settings import settings
+from lib.kolang import L
 from lib.ff.item import FFItem
 from lib.api import kitsu as kitsu_api
 
@@ -102,7 +103,7 @@ class source:
         headers['Cookie'] = self.cookies
 
         try:
-            content = requests.get(url, headers=headers)
+            content = self.session.get(url, headers=headers)
             if not content:
                 return []
 
@@ -191,7 +192,7 @@ class source:
                 'login': '',
             }
 
-            response = requests.post(self.base_link + '/main/0/login', headers=headers, data=data)
+            response = self.session.post(self.base_link + '/main/0/login', headers=headers, data=data)
             if not response:
                 return False
 
@@ -203,6 +204,7 @@ class source:
                 return True
 
             fflog('login: failed — no cookies in response')
+            control.groupedInfoDialog('shinden_login_failed', L(32849, 'Login failed'), heading='Shinden', icon='ERROR')
             return False
 
         except Exception:
@@ -291,7 +293,9 @@ class source:
 
         # Build list of titles to compare (Kitsu + TMDB + Aliases)
         all_alias_cleans = {kitsu_norm}
-        for t in list(titles) + [a.get('title') for a in aliases or [] if a.get('title')]:
+        # A sequel cour is matched by its Kitsu title only — show-level titles/aliases point at season 1
+        is_sequel = cour['kitsu_id'] != cours[0]['kitsu_id']
+        for t in [] if is_sequel else list(titles) + [a.get('title') for a in aliases or [] if a.get('title')]:
             if t:
                 all_alias_cleans.add(self._normalize_title(t))
 
@@ -324,7 +328,7 @@ class source:
                 mt_words = set(mt.split())
                 if not mt_words:
                     continue
-                if mt_words.issubset(title_words) or title_words.issubset(mt_words):
+                if mt_words.issubset(title_words) or (not is_sequel and title_words.issubset(mt_words)):
                     # How many kitsu_norm words overlap with Shinden — more = better match
                     overlap = len(kitsu_words & title_words)
                     # Bonus when Shinden title year matches series year (e.g. "JoJo (2012)" vs "(TV)")
@@ -394,7 +398,7 @@ class source:
     def _normalize_title(title: str) -> str:
         """Normalize title: strip HTML, macrons→double vowels, punctuation, whitespace, lowercase."""
         title = re.sub(r'<[^>]+>', '', title)       # strip HTML tags
-        return kitsu_api.normalize_romaji(title)
+        return kitsu_api.normalize_series_title(title)
 
     def _build_alias_cleans(self, titles, aliases: list[SourceTitleAlias] | None) -> set:
         """Builds a set of normalized titles for matching against search results."""

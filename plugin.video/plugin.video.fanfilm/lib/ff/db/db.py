@@ -5,7 +5,7 @@ from pathlib import Path
 from enum import Enum
 import json
 import pickle
-from ast import literal_eval
+from ..utils import literal_eval  # thread-safe (py3.11 gh-106905)
 from datetime import datetime, date as dt_date, time as dt_time
 from sqlite3 import connect as db_connect, Connection as SqlConnection, Cursor as SqlCursor, Error as DbError, DatabaseError
 from dataclasses import is_dataclass, fields as dc_fields

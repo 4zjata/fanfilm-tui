@@ -55,7 +55,7 @@ else:
 # Known bug, datetime.astimezone() calls localtime() z WinAPI and thus fails for dates before pre-epoch on Windows.
 # See: https://bugs.python.org/issue36759
 if version_info < (3, 10) and platform.system().lower() == 'windows':
-    def astimezone(self: datetime, tz: _TzInfo | None = None) -> datetime:
+    def astimezone(self: datetime, tz: tzinfo | None = None) -> datetime:
         """Safe astimezone() for Windows."""
         # astimezone = getattr(self.__class__.__base__, 'astimezone', datetime.astimezone):
         # safe range, omit 1970 to avoid OSError on 1970-01-01T00:00:00Z

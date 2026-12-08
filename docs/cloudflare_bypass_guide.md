@@ -1,72 +1,45 @@
-# Jak ominąć błąd 403 Forbidden (Cloudflare WAF) w FanFilm
+# Parowanie przeglądarki z FanFilm TUI
 
-Wiele angielskich źródeł (np. **VidLink** korzystający z serwerów proxy MegaCloud na domenie `storm.vodvidl.site`) chronionych jest przez zaporę Cloudflare. Powoduje to błędy `403 Forbidden` podczas próby odtwarzania w zewnętrznych odtwarzaczach, takich jak `mpv`.
+Niektóre źródła wymagają aktywnej sesji przeglądarki lub ciasteczka Cloudflare
+`cf_clearance`. FanFilm może odebrać je od userscriptu na tym samym komputerze.
+Ciasteczko i User-Agent muszą pochodzić z tej samej sesji; samo ciasteczko nie
+zapewnia dostępu, jeśli serwis blokuje region lub adres IP.
 
-Aby to naprawić, możemy zautomatyzować proces przy użyciu rozszerzenia **Tampermonkey** lub zrobić to ręcznie.
+## Instalacja i parowanie
 
----
+1. Uruchom FanFilm TUI (`./run_tui.sh` albo `fanfilm-tui`).
+2. Zainstaluj Tampermonkey lub zgodny menedżer userscriptów.
+3. Otwórz **http://127.0.0.1:8663/** i zainstaluj skrypt z linku na lokalnej stronie.
+   Skrypt zawiera token bieżącego profilu. Surowy plik z repozytorium wymaga
+   parowania i nie powinien zastępować wersji pobranej z uruchomionej aplikacji.
+4. Jeżeli menedżer skryptów tego wymaga, zezwól temu skryptowi na odczyt
+   ciasteczek i połączenia z `127.0.0.1`. W Tampermonkey ustawienia ciasteczek
+   są dostępne w trybie zaawansowanym.
+5. Otwórz obsługiwany serwis, zaloguj się lub przejdź jego wyzwanie Cloudflare
+   i uruchom odtwarzacz. Panel userscriptu pokazuje wynik synchronizacji.
+6. Wróć do TUI i ponów wyszukiwanie źródeł albo odtwarzanie.
 
-## Metoda 1: Automatyczna przez Tampermonkey (Rekomendowana)
+Serwer odbiera ciasteczka i User-Agent, a dla obsługiwanych serwisów także dane
+sesji/OTP. Netmirror odnawia token po otrzymaniu kodu i okresowo w aplikacji.
+Po zmianie profilu albo usunięciu jego tokenu zainstaluj ponownie lokalny skrypt.
+Nie udostępniaj sparowanego skryptu, ponieważ zawiera token do danych profilu.
 
-W projekcie znajduje się skrypt użytkownika `fanfilm.user.js`, który automatycznie wykrywa ciasteczka `cf_clearance` podczas przeglądania stron i wysyła je bezpośrednio do uruchomionego serwera FanFilm TUI (na porcie `8663`), bez potrzeby ręcznego kopiowania!
+## Ręczne wprowadzenie danych
 
-### Krok 1: Instalacja Tampermonkey i Skryptu
-1. Zainstaluj rozszerzenie **Tampermonkey** w swojej przeglądarce.
-2. Wejdź w ustawienia Tampermonkey, zmień tryb konfiguracji na **Zaawansowany (Expert)**.
-3. W sekcji **Bezpieczeństwo (Security)** znajdź opcję **Dostęp do ciasteczek skryptów (Allow scripts to access cookies)**, zmień jej wartość na **Wszystkie (All)** i kliknij **Zapisz (Save)**.
-4. Zainstaluj skrypt z lokalnego serwera FanFilm (otwórz w przeglądarce adres `http://localhost:8663/mod/fanfilm.user.js` lub zaimportuj plik [fanfilm.user.js](file:///home/voidy/rzeczy/repo/fanfilm/plugin.video/plugin.video.fanfilm/web/mod/fanfilm.user.js) do Tampermonkey).
+Na lokalnej stronie **http://127.0.0.1:8663/** wybierz serwis i wprowadź dane
+z własnej sesji przeglądarki. Formularz jest już sparowany z uruchomionym TUI;
+wartości poświadczeń są ukryte do czasu ich odsłonięcia. Dla `cf_clearance`
+przekaż również dokładny User-Agent tej przeglądarki.
 
-### Krok 2: Automatyczna synchronizacja
-1. Upewnij się, że FanFilm TUI jest uruchomiony (`./run_tui.sh`).
-2. Otwórz w przeglądarce stronę [https://vidlink.pro](https://vidlink.pro) i odtwórz dowolny film na chwilę.
-3. Tampermonkey automatycznie przechwyci ciasteczka Cloudflare oraz Twój User-Agent, a następnie wyśle je bezpośrednio do TUI. Na ekranie w przeglądarce zobaczysz mały zielony panel z komunikatem `✅ Wysłano`, a w TUI pojawi się powiadomienie `Otrzymano ciasteczka`.
+## Gdy synchronizacja nie działa
 
----
+- **Brak połączenia:** aplikacja musi działać na tym samym komputerze; port 8663
+  może być zajęty. Sprawdź komunikat aplikacji i `fanfilm_tui.log` w profilu.
+- **401:** skrypt ma token innego profilu. Zainstaluj go z bieżącej lokalnej strony.
+- **403 serwisu:** odśwież sesję na właściwej domenie odtwarzacza, sprawdź zgodność
+  User-Agent i adresu IP. Domeny odtwarzacza mogą różnić się od domeny katalogu.
+- **Brak dostępu do ciasteczek:** sprawdź uprawnienia menedżera userscriptów oraz
+  obsługę domeny w skrypcie. Nie każda przeglądarka udostępnia cookies HttpOnly.
 
-## Metoda 2: Ręczna (Alternatywna)
-
-## Krok 1: Przygotowanie przeglądarki
-
-Do łatwego pobrania ciasteczek zainstaluj w przeglądarce (Chrome, Firefox, Brave itp.) dowolne rozszerzenie do zarządzania ciasteczkami. Bardzo dobrze sprawdza się:
-*   **Cookie-Editor** (dostępny w Chrome Web Store / Firefox Add-ons)
-*   **Copy Cookies**
-
----
-
-## Krok 2: Wygenerowanie ciasteczka w przeglądarce
-
-1. Otwórz przeglądarkę i wejdź na stronę: [https://vidlink.pro](https://vidlink.pro).
-2. Wyszukaj i uruchom dowolny film/serial, tak aby player załadował się i wideo zaczęło się odtwarzać.
-   * *Dlaczego to robimy?* W tle player wyśle żądanie do serwerów proxy (np. `storm.vodvidl.site`), co automatycznie rozwiąże wyzwanie Cloudflare i zapisze ciasteczko autoryzacyjne w przeglądarce.
-3. Kliknij ikonę wtyczki **Cookie-Editor** i upewnij się, że jesteś na domenie powiązanej z odtwarzaczem strumienia (np. `storm.vodvidl.site` lub `megacloud.live`).
-4. Znajdź ciasteczko o nazwie **`cf_clearance`** i skopiuj jego wartość (długi ciąg liter i cyfr). Alternatywnie możesz wyeksportować całe ciasteczka w formacie JSON – FanFilm automatycznie wyodrębni z nich to właściwe.
-
----
-
-## Krok 3: Pobranie nagłówka User-Agent
-
-Cloudflare wymaga, aby zapytania z odtwarzacza `mpv` posiadały dokładnie taki sam nagłówek `User-Agent` jak przeglądarka, z której skopiowano ciasteczko.
-
-1. Otwórz nową kartę w przeglądarce.
-2. Wpisz w wyszukiwarkę Google frazę: **`my user agent`** lub wejdź na stronę [whatsmyua.info](https://whatsmyua.info).
-3. Skopiuj wyświetlony ciąg (np. `Mozilla/5.0 (Windows NT 10.0; Win64; x64) ...`).
-
----
-
-## Krok 4: Konfiguracja w FanFilm TUI
-
-1. Uruchom odtwarzacz FanFilm TUI w terminalu:
-   ```bash
-   ./run_tui.sh
-   ```
-2. Wejdź w **Ustawienia** (`Settings`).
-3. Przejdź do sekcji **Źródła (angielskie)** i znajdź pozycję **VidLink**.
-4. Wklej skopiowane dane do odpowiednich pól:
-   * **Ciasteczka Cloudflare (cf_clearance)**: wklej skopiowaną wartość ciasteczka `cf_clearance` (lub wyeksportowany JSON).
-   * **User Agent**: wklej skopiowany ciąg User-Agent.
-5. Zapisz ustawienia.
-
-Od tej pory odtwarzacz `mpv` będzie automatycznie autoryzował się w Cloudflare przy użyciu Twoich danych sesyjnych, co pozwoli na bezproblemowe odtwarzanie filmów ze źródła VidLink.
-
-> [!NOTE]
-> Ciasteczko `cf_clearance` ma określony czas ważności (zazwyczaj od kilku tygodni do kilku miesięcy). Jeśli po pewnym czasie błąd 403 powróci, wystarczy powtórzyć powyższe kroki w celu wygenerowania nowego ciasteczka.
+Czas ważności sesji zależy od serwisu. Konta, ograniczenia geograficzne i dostępność
+hostingów pozostają wymaganiami danego dostawcy.

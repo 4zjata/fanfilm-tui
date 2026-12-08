@@ -9,6 +9,16 @@ from tui.helpers import rate_source
 from tui.trackers import TUIProgressDialog
 
 class ScrapingScreen(Screen):
+    BINDINGS = [("escape", "cancel_scraping", "Anuluj")]
+
+    def action_cancel_scraping(self):
+        self.dialog.cancelled = True
+        self.app.pop_screen()
+
+    def on_unmount(self):
+        self.dialog.cancelled = True
+        if self.timer:
+            self.timer.stop()
     def __init__(self, item, queue=None, is_season=False):
         super().__init__()
         self.item = item
@@ -151,6 +161,8 @@ class ScrapingScreen(Screen):
             sf = sources()
             sf.getConstants(ffitem=ffitem)
             found = sf.get_sources(**query, progress_dialog=self.dialog)
+            if self.dialog.cancelled:
+                return
             self.app.call_from_thread(self.scraping_finished, sf, found)
         except Exception as e:
             import traceback
